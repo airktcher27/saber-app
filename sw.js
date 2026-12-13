@@ -1,7 +1,10 @@
 // Permite abrir Saber sin internet. Siempre intenta traer la versión nueva primero.
-const CACHE = "saber-v0.1.0";
+const CACHE = "saber-v0.2.0";
 const ARCHIVOS = [
   "./", "index.html", "css/temas.css", "css/estilos.css", "css/gatitos.css",
+  "css/fuentes-sobrio.css", "css/movimiento.css", "js/apariencia.js", "js/movimiento.js",
+  "fuentes/plus-jakarta-sans-latin-wght-normal.woff2", "fuentes/plus-jakarta-sans-latin-wght-italic.woff2",
+  "fuentes/plus-jakarta-sans-latin-ext-wght-normal.woff2", "fuentes/plus-jakarta-sans-latin-ext-wght-italic.woff2",
   "js/app.js", "js/logica.js", "js/registros.js",
   "js/datos/evaluacion.js", "js/datos/intervencion.js", "js/datos/concursos.js", "js/datos/normas.js",
   "js/comun/sync.js", "js/comun/crypto.js", "js/comun/github.js", "js/comun/merge.js",

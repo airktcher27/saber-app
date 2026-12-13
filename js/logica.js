@@ -1,7 +1,7 @@
 // Saber · lógica pura (sin DOM): armar simulacros, calificar, repaso espaciado, estadísticas y buscador de normas.
 // Inicio y las pruebas la importan directamente, así que aquí no se toca document ni localStorage.
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
 // Módulo «Análisis de problemáticas psicológicas» (guía ICFES Saber Pro 2025-2):
 // 50 preguntas · Afirmación 1 (evaluación) 60 % · Afirmación 2 (intervención) 40 %.

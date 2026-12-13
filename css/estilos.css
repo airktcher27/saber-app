@@ -413,3 +413,17 @@ html { --gato-destacada: url("../img/gatos/bolsa-sticker.webp"); --gato-pie: url
 :is(html[data-estilo="gatitos"], html[data-estilo="tinta"]) .opcion[aria-pressed="true"] { box-shadow: 3px 3px 0 var(--line); }
 :is(html[data-estilo="gatitos"], html[data-estilo="tinta"]) .examen-cabeza { top: 72px; }
 html[data-estilo="tinta"] .chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+
+/* ----- Sobrio y movimiento (base común diseno-apps) ----- */
+/* Check que se dibuja al quedar sincronizado (efecto 12). */
+.estado-sync .punto.con-check { width: 12px; height: 12px; background: transparent; color: var(--bien); display: inline-grid; place-items: center; }
+.estado-sync .punto.con-check svg { width: 12px; height: 12px; display: block; }
+/* Durante un simulacro nada se mueve ni aparece encima de la pregunta. */
+body[data-vista="examen"] .mv-arriba { display: none; }
+/* Sobrio: las cuatro cifras de resumen van en tarjetas de color. */
+html[data-estilo="sobrio"] .cifra { border-color: transparent; color: var(--tinta-tarjeta); }
+html[data-estilo="sobrio"] .cifra:nth-child(4n + 1) { background: var(--tarjeta-1); }
+html[data-estilo="sobrio"] .cifra:nth-child(4n + 2) { background: var(--tarjeta-2); }
+html[data-estilo="sobrio"] .cifra:nth-child(4n + 3) { background: var(--tarjeta-3); }
+html[data-estilo="sobrio"] .cifra:nth-child(4n + 4) { background: var(--tarjeta-4); }
+html[data-estilo="sobrio"] :is(.cifra-nombre, .cifra-valor small) { color: var(--tinta-tarjeta-suave); }

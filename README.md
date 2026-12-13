@@ -1,8 +1,8 @@
 # Saber
 
-Entrenador para el **Saber Pro de Psicología**, práctica para **concursos de la CNSC** y el **normograma del psicólogo**, en una sola app. Funciona en el PC y en el celular (instalable), sin internet, con los cinco estilos de tus apps (Sereno, Daylight, Panel, Gatitos y Tinta) en claro, oscuro y negro.
+Entrenador para el **Saber Pro de Psicología**, práctica para **concursos de la CNSC** y el **normograma del psicólogo**, en una sola app. Funciona en el PC y en el celular (instalable), sin internet, con los estilos de tus apps (Sereno, Daylight, Panel, Gatitos, Tinta y Sobrio con sus 12 tonos) en claro, oscuro y negro, y el ajuste de Movimiento (Según el sistema, Completo, Suave o Apagado) compartido con tus otras apps.
 
-**Versión 0.1.0**
+**Versión 0.2.0**
 
 ## Qué tiene
 
@@ -19,6 +19,10 @@ Entrenador para el **Saber Pro de Psicología**, práctica para **concursos de l
 - Las 146 preguntas son **originales**, escritas para practicar el estilo del examen. No copian preguntas liberadas del ICFES ni de la CNSC.
 - Las normas se verificaron el 12 de diciembre de 2026 en normogramas oficiales (Procuraduría, Invima, Cancillería). Las fichas son paráfrasis: antes de usar una en un caso real, lee la norma vigente en la fuente enlazada.
 - El ICFES no publica un tiempo fijo por módulo y la CNSC fija el puntaje mínimo en cada convocatoria: por eso el tiempo y la meta se ajustan.
+
+## Tema y movimiento
+
+La base común viene de `diseno-apps` (temas.css, apariencia.js, movimiento.js y la letra Plus Jakarta Sans). Para actualizarla, corre `python3 herramientas/copiar.py ../saber-app` desde ese repo. Durante un simulacro la pregunta no se mueve: no hay transiciones ni efectos dentro de la vista del examen.
 
 ## Sincronización
 
