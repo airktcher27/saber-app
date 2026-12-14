@@ -9,6 +9,7 @@ import {
   resumenModulo, estimarModulo, puntajeGlobal, GENERICOS, puntajeEnsayo, estimarEscritura, ensayosCalificados,
 } from "./logica.js";
 import { crearTaller } from "./taller.js";
+import { crearPlanVista } from "./plan-vista.js";
 import { catalogo, cargarVarios, cargado, todosCargados } from "./bancos.js";
 import { escapar, htmlTexto, htmlTabla, htmlGrafico, huecoDe } from "./presentacion.js";
 import NORMAS from "./datos/normas.js";
@@ -77,7 +78,7 @@ function estiloCompartido() {
 // ---------- datos ----------
 // ajustes.combinacion: "" (sin elegir), "17", "18" o "19". Inicio lee ajustes.meta: no cambies su significado.
 const AJUSTES = () => ({ minutos: 90, meta: 70 });
-const datosIniciales = () => ({ esquema: 1, ajustes: AJUSTES(), intentos: [], progreso: {}, favoritas: [], ensayos: [] });
+const datosIniciales = () => ({ esquema: 1, ajustes: AJUSTES(), intentos: [], progreso: {}, favoritas: [], ensayos: [], jornadas: [] });
 function normalizarDatos(d) {
   if (!d || typeof d !== "object") return datosIniciales();
   d.ajustes = { ...AJUSTES(), ...(d.ajustes || {}) };
@@ -85,6 +86,7 @@ function normalizarDatos(d) {
   d.progreso = d.progreso && typeof d.progreso === "object" ? d.progreso : {};
   d.favoritas = Array.isArray(d.favoritas) ? d.favoritas : [];
   d.ensayos = Array.isArray(d.ensayos) ? d.ensayos : [];
+  d.jornadas = Array.isArray(d.jornadas) ? d.jornadas : [];
   d.esquema = 1;
   return d;
 }
@@ -114,6 +116,13 @@ const guardar = () => sync.guardar(clonar(datos));
 const taller = crearTaller({
   datos: () => datos, guardar, ir: (h) => ir(h), toast: (t) => toast(t), parametro: () => parametro,
   fechaHora, duracion, plural, nuevoId, MODULOS, PUNTAJE, puntajeEnsayo, estimarEscritura, ensayosCalificados,
+});
+const planVista = crearPlanVista({
+  datos: () => datos, guardar, ir: (h) => ir(h), toast: (t) => toast(t), nuevoId, plural, fechaHora, duracion, cuenta: (n) => cuenta(n),
+  estimaciones: () => estimaciones(), pendientes: () => pendientes().length, ultimoSimulacro: (m) => ultimoSimulacro(m),
+  asegurar: (mods, el) => asegurar(mods, el), cargado, cargarVarios, catalogo, enCurso: () => enCurso,
+  simulacro: (m, op) => simulacroDe(m, op), practicaPlan: (m, n, af) => practicaPlan(m, n, af),
+  nuevoEnsayo: (op) => taller.nuevoEnsayo(op), abrirAjustes: () => $("#boton-ajustes").click(),
 });
 addEventListener("pagehide", () => taller.guardarAhora());
 document.addEventListener("visibilitychange", () => { if (document.hidden) taller.guardarAhora(); });
@@ -224,7 +233,7 @@ function materialPregunta(p) {
 // #inicio · #/modulo/lc · #concursos · #examen · #resultado=<id> · #repaso · #normas[=<norma>] · #progreso
 let vistaActual = "inicio";
 let parametro = null;
-const VISTAS = ["inicio", "modulo", "escritura", "concursos", "examen", "resultado", "repaso", "normas", "progreso"];
+const VISTAS = ["inicio", "modulo", "escritura", "plan", "jornada", "concursos", "examen", "resultado", "repaso", "normas", "progreso"];
 function leerHash() {
   const h = decodeURIComponent(location.hash.slice(1));
   let v, p;
@@ -238,7 +247,7 @@ function ir(hash) {
   else location.hash = hash;
 }
 function pestanaDe(vista) {
-  if (vista === "modulo" || vista === "escritura") return "inicio";
+  if (["modulo", "escritura", "plan", "jornada"].includes(vista)) return "inicio";
   if (vista !== "examen" && vista !== "resultado") return vista;
   const modo = vista === "resultado" ? datos.intentos.find((x) => x.id === parametro)?.modo : enCurso?.modo;
   return { cnsc: "concursos", repaso: "repaso" }[modo] || "inicio";
@@ -283,6 +292,8 @@ function pintar() {
     case "inicio": return pintarInicio();
     case "modulo": return pintarModulo();
     case "escritura": return taller.pintar($("#vista-escritura"), parametro);
+    case "plan": return planVista.pintarPlan($("#vista-plan"), parametro);
+    case "jornada": return planVista.pintarJornada($("#vista-jornada"), parametro);
     case "concursos": return pintarConcursos();
     case "examen": return pintarExamen();
     case "resultado": return pintarResultado();
@@ -392,6 +403,7 @@ function pintarInicio() {
         <a class="boton mv-presiona${pend ? "" : " primario"}" href="#/modulo/${flojo || "lc"}">${flojo ? `Practicar ${escapar(MODULOS[flojo].nombre)}` : "Empezar por Lectura crítica"}</a>
       </div>
     </div>
+    ${planVista.tarjetaInicio()}
     <h2 class="subtitulo">Módulos genéricos</h2>
     <div class="modulos">${genericos.map((m) => tarjetaModulo(m, est[m])).join("")}${tarjetaEscritura(est.ce)}</div>
     <h2 class="subtitulo">Módulos específicos</h2>
@@ -421,6 +433,7 @@ function pintarInicio() {
         <ul class="lista-acciones">
           <li><button class="enlace-fila mv-vivo" data-ir="repaso"><b>Repaso espaciado</b><span>${pend ? `${plural(pend, "pregunta te toca", "preguntas te tocan")} hoy` : "Hoy no te toca nada; vuelve cuando falles alguna"}</span></button></li>
           ${flojo ? `<li><button class="enlace-fila mv-vivo" data-ir="/modulo/${flojo}"><b>Refuerza ${escapar(MODULOS[flojo].nombre)}</b><span>Es tu módulo con el puntaje aproximado más bajo (≈ ${est[flojo].valor})</span></button></li>` : ""}
+          <li><button class="enlace-fila mv-vivo" data-ir="/jornada"><b>${planVista.jornadaActiva() ? "Seguir tu jornada completa" : "Simulacro de jornada completa"}</b><span>El examen entero en orden y con sus tiempos</span></button></li>
           <li><button class="enlace-fila mv-vivo" data-ir="concursos"><b>Concurso ICBF o Medicina Legal</b><span>Preguntas de juicio profesional y situacional</span></button></li>
           ${ultimo ? `<li><button class="enlace-fila mv-vivo" data-ir="resultado=${escapar(ultimo.id)}"><b>Último simulacro: ${ultimo.aciertos}/${ultimo.total}</b><span>${escapar(ultimo.titulo)} · ${fechaHora(ultimo.fin)}</span></button></li>` : ""}
         </ul>
@@ -599,11 +612,11 @@ let reloj = null;
 const guardarEnCurso = () => guardarPreferencia("en-curso", enCurso || undefined);
 
 // modo: "saberpro" (psicología), "generico" (los demás módulos), "cnsc" o "repaso". modulo: id del módulo, si es uno solo.
-function empezar({ tipo, modo, modulo = null, titulo, ids, minutos = null, inmediata = false }) {
+function empezar({ tipo, modo, modulo = null, titulo, ids, minutos = null, inmediata = false, jornada = null }) {
   if (!ids.length) { toast("No hay preguntas con esos filtros."); return; }
   if (enCurso && !confirm(`Tienes «${enCurso.titulo}» sin terminar. ¿Lo descartas y empiezas otro?`)) { ir("examen"); return; }
   enCurso = {
-    id: nuevoId(), tipo, modo, ...(modulo ? { modulo } : {}), titulo, preguntas: ids, respuestas: {}, marcadas: [], contadas: [],
+    id: nuevoId(), tipo, modo, ...(modulo ? { modulo } : {}), ...(jornada ? { jornada } : {}), titulo, preguntas: ids, respuestas: {}, marcadas: [], contadas: [],
     inicio: Date.now(), usadoMs: 0, limiteMs: minutos ? minutos * 60e3 : null, inmediata, actual: 0, desde: Date.now(),
   };
   guardarEnCurso();
@@ -765,7 +778,7 @@ function terminar({ preguntar = false } = {}) {
   }
   const nota = calificar(ex, catalogo);
   const intento = {
-    id: ex.id, tipo: ex.tipo, modo: ex.modo, ...(ex.modulo ? { modulo: ex.modulo } : {}), titulo: ex.titulo, preguntas: ex.preguntas, respuestas: ex.respuestas,
+    id: ex.id, tipo: ex.tipo, modo: ex.modo, ...(ex.modulo ? { modulo: ex.modulo } : {}), ...(ex.jornada ? { jornada: ex.jornada } : {}), titulo: ex.titulo, preguntas: ex.preguntas, respuestas: ex.respuestas,
     marcadas: ex.marcadas, inicio: ex.inicio, fin: Date.now(), segundos: Math.round(ex.usadoMs / 1000),
     limiteMin: ex.limiteMs ? Math.round(ex.limiteMs / 60e3) : null, inmediata: ex.inmediata, aciertos: nota.aciertos, total: nota.total,
     ...(nota.puntaje && nota.total >= 10 ? { puntaje: nota.puntaje.valor } : {}),
@@ -812,7 +825,7 @@ function pintarResultado() {
   const cfg = MODULOS[mod];
   const filas = nota.filas.filter((f) => filtroResultado === "todas" || (filtroResultado === "errores" ? !f.acierto : it.marcadas?.includes(f.id)));
   const errores = nota.filas.filter((f) => !f.acierto).map((f) => f.id);
-  const volver = it.modo === "repaso" ? ["repaso", "Repaso"] : mod === "cnsc" ? ["concursos", "Concursos"] : cfg ? [`/modulo/${mod}`, cfg.nombre] : ["inicio", "Inicio"];
+  const volver = it.jornada ? [`/jornada/${it.jornada}`, "Jornada completa"] : it.modo === "repaso" ? ["repaso", "Repaso"] : mod === "cnsc" ? ["concursos", "Concursos"] : cfg ? [`/modulo/${mod}`, cfg.nombre] : ["inicio", "Inicio"];
   const det = (x) => `${x.aciertos}/${x.total}`;
   const bloques = [];
   if (mod === "cnsc") {
@@ -831,6 +844,7 @@ function pintarResultado() {
   const puntaje = nota.puntaje && nota.total >= 10 ? nota.puntaje : null;
   el.innerHTML = `
     <a class="enlace volver" href="#${volver[0]}">← ${escapar(volver[1])}</a>
+    ${it.jornada ? avisoJornada(it.jornada) : ""}
     <div class="tarjeta destacada resultado">
       <div class="decorado" aria-hidden="true"></div>
       <span class="etiqueta-destacada">${escapar(it.titulo)} · ${fechaHora(it.fin)}</span>
@@ -1089,6 +1103,29 @@ async function practicar(ids, titulo, modo = null) {
   empezar({ tipo: "practica", modo: m, modulo: m === "generico" || m === "saberpro" ? unico : null, titulo, ids: ordenarParaPracticar(barajar(ps)), inmediata: true });
 }
 
+// Simulacro de un módulo (también los de la jornada completa, que llevan su id y su tiempo).
+function simulacroDe(m, { jornada = null, minutos = null, titulo = null } = {}) {
+  const cfg = MODULOS[m];
+  if (m === "app") empezar({ tipo: "simulacro", modo: "saberpro", modulo: "app", titulo: titulo || "Simulacro Saber Pro", ids: armarSaberPro(catalogo.banco("app"), { progreso: datos.progreso }), minutos: minutos || minutosDe("app"), jornada });
+  else empezar({ tipo: "simulacro", modo: "generico", modulo: m, titulo: titulo || `Simulacro · ${cfg.nombre}`, ids: armarModulo(catalogo.banco(m), m, { progreso: datos.progreso }), minutos: minutos || cfg.minutos, jornada });
+}
+// Práctica del plan de hoy: n preguntas del módulo, de la afirmación (o parte) a reforzar si la hay.
+async function practicaPlan(m, n, afirmacion = "") {
+  try { await cargarVarios([m]); } catch { toast("No pude cargar las preguntas. Revisa tu conexión."); return; }
+  const cfg = MODULOS[m];
+  const af = afirmacion && cfg.afirmaciones?.[afirmacion];
+  const banco = catalogo.banco(m);
+  const pool = af ? banco.filter((p) => String(p.afirmacion) === String(afirmacion)) : banco;
+  const ids = armarModulo(pool.length >= Math.min(n, 5) ? pool : banco, m, { n, progreso: datos.progreso });
+  empezar({ tipo: "practica", modo: m === "app" ? "saberpro" : "generico", modulo: m, titulo: `Plan · ${cfg.corto}${af ? ` · ${af.nombre}` : ""}`, ids, inmediata: true });
+}
+function avisoJornada(id) {
+  const j = datos.jornadas.find((x) => x.id === id);
+  if (!j || j.fin) return "";
+  return `<div class="aviso"><p>Este módulo es parte de tu jornada completa. En el examen no verías las respuestas: revísalas al final.</p>
+    <a class="boton mv-presiona primario" href="#/jornada/${escapar(id)}">Seguir con la jornada</a></div>`;
+}
+
 function practicaDeModulo(m, { titulo, filtro = null, n = 10, inmediata = true }) {
   const banco = catalogo.banco(m);
   const pool = filtro ? banco.filter(filtro) : banco;
@@ -1136,9 +1173,7 @@ document.addEventListener("click", (e) => {
   switch (b.dataset.accion) {
     case "simulacro": {
       if (!cargado(m)) break;
-      const cfg = MODULOS[m];
-      if (m === "app") empezar({ tipo: "simulacro", modo: "saberpro", modulo: "app", titulo: "Simulacro Saber Pro", ids: armarSaberPro(catalogo.banco("app"), { progreso: datos.progreso }), minutos: minutosDe("app") });
-      else empezar({ tipo: "simulacro", modo: "generico", modulo: m, titulo: `Simulacro · ${cfg.nombre}`, ids: armarModulo(catalogo.banco(m), m, { progreso: datos.progreso }), minutos: cfg.minutos });
+      simulacroDe(m);
       break;
     }
     case "simulacro-mini":

@@ -190,6 +190,20 @@ export function crearTaller(ctx) {
     ctx.ir(`/escritura/${e.id}`);
   }
 
+  // Ensayo nuevo desde fuera del taller (el plan de hoy o la jornada completa): consigna que no hayas escrito y reloj de 40 minutos.
+  async function nuevoEnsayo({ jornada = null, minutos = MINUTOS } = {}) {
+    try { await cargar(); } catch { ctx.toast("No pude cargar el taller. Revisa tu conexión."); return; }
+    const escritas = new Set(ensayos().map((x) => x.consignaId));
+    const libres = E.consignas.filter((c) => !escritas.has(c.id));
+    const pool = libres.length ? libres : E.consignas;
+    const id = pool[Math.floor(Math.random() * pool.length)].id;
+    const e = { id: ctx.nuevoId(), consignaId: id, texto: "", inicio: Date.now(), minutos, usadoMs: 0, palabras: 0, estado: "borrador", version: 1, ...(jornada ? { jornada } : {}) };
+    ensayos().push(e);
+    ctx.guardar();
+    ctx.ir(`/escritura/${e.id}`);
+  }
+  const volverHtml = (e) => (e.jornada ? `<a class="enlace volver" href="#/jornada/${escapar(e.jornada)}">← Jornada completa</a>` : `<a class="enlace volver" href="#/escritura">← Taller de escritura</a>`);
+
   const usado = () => (editor ? editor.base + (Date.now() - editor.desde) : 0);
 
   function pintarEditor(e) {
@@ -197,7 +211,7 @@ export function crearTaller(ctx) {
     const c = consignaDe(e.consignaId);
     editor = { id: e.id, desde: Date.now(), base: e.usadoMs || 0, temporizador: null, guardado: true };
     el.innerHTML = `
-      <a class="enlace volver" href="#/escritura">← Taller de escritura</a>
+      ${volverHtml(e)}
       <div class="taller-editor">
         <aside class="tarjeta consigna-panel">
           <details open class="consigna-detalle"><summary><span class="etiqueta-destacada">${escapar(c.tema)}</span><h2>${escapar(c.titulo)}</h2></summary>
@@ -221,7 +235,7 @@ export function crearTaller(ctx) {
           <textarea id="texto-ensayo" class="texto-ensayo" lang="es" spellcheck="true" placeholder="Empieza con el problema en tus palabras y tu posición. Deja una línea en blanco entre párrafos.">${escapar(e.texto || "")}</textarea>
           <div class="botones-fila">
             <button class="boton mv-presiona primario" data-taller="terminar">Terminar y revisar</button>
-            <a class="boton mv-presiona fantasma" href="#/escritura">Guardar y salir</a>
+            <a class="boton mv-presiona fantasma" href="#${e.jornada ? `/jornada/${escapar(e.jornada)}` : "/escritura"}">Guardar y salir</a>
             <button class="boton mv-presiona fantasma" data-taller="borrar" data-id="${escapar(e.id)}">Borrar</button>
           </div>
           <p class="sutil">Se guarda solo mientras escribes. El reloj se pausa si sales del taller o cierras la app.</p>
@@ -336,7 +350,8 @@ export function crearTaller(ctx) {
     const mirar = r.senales.filter((s) => s.estado === "mirar").length;
     const tiempo = e.minutos ? `${ctx.duracion(e.segundos || 0)} de ${e.minutos} min${e.palabrasAlTiempo !== undefined ? ` · ${ctx.plural(e.palabrasAlTiempo, "palabra", "palabras")} al acabarse el tiempo` : ""}` : `${ctx.duracion(e.segundos || 0)}, sin reloj`;
     el.innerHTML = `
-      <a class="enlace volver" href="#/escritura">← Taller de escritura</a>
+      ${volverHtml(e)}
+      ${e.jornada ? `<div class="aviso"><p>Este ensayo es parte de tu jornada completa. Califícalo con la rúbrica (más abajo) ahora o al final.</p><a class="boton mv-presiona primario" href="#/jornada/${escapar(e.jornada)}">Seguir con la jornada</a></div>` : ""}
       <div class="cabeza-vista"><h1>${escapar(c.titulo)}</h1>${e.version > 1 ? `<span class="insignia-tipo">Versión ${e.version}</span>` : ""}</div>
       <p class="pregunta-consigna">${escapar(c.consigna)}</p>
       <p class="sutil">${ctx.fechaHora(e.fin)} · ${ctx.plural(r.palabras, "palabra", "palabras")} · ${ctx.plural(r.parrafos, "párrafo", "párrafos")} · ${tiempo}</p>
@@ -500,6 +515,7 @@ export function crearTaller(ctx) {
     pintar,
     salir,
     cargar,
+    nuevoEnsayo,
     editando: () => !!editor,
     guardarAhora: () => { if (editor) persistir(); },
   };

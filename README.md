@@ -2,7 +2,7 @@
 
 Entrenador para **todos los módulos de opción múltiple del Saber Pro** que presenta un estudiante de Psicología, práctica para **concursos de la CNSC** y el **normograma del psicólogo**, en una sola app. Funciona en el PC y en el celular (instalable), sin internet, con los estilos de tus apps (Sereno, Daylight, Panel, Gatitos, Tinta y Sobrio con sus 12 tonos) en claro, oscuro y negro, y el ajuste de Movimiento (Según el sistema, Completo, Suave o Apagado) compartido con tus otras apps.
 
-**Versión 0.4.0**
+**Versión 0.5.0**
 
 ## Módulos
 
@@ -21,6 +21,8 @@ Entrenador para **todos los módulos de opción múltiple del Saber Pro** que pr
 
 ## Qué tiene
 
+- **Plan hasta el examen** (`#/plan`): pones la fecha, el tiempo por día y los días de estudio, y cada día la app dice qué hacer: repaso espaciado primero, luego el módulo que toca según su peso (más tiempo a lo más flojo, con la afirmación o parte que menos aciertas), un ensayo de 40 minutos por semana, simulacros por módulo en la fase de refuerzo y una jornada completa por semana en las últimas tres. Fases: Base, Refuerzo (8 a 3 semanas antes), Simulacros (últimas 3) y Cierre (2 días). No guarda nada por día: se recalcula con tus resultados, así que saltarse un día no deja deudas. Se guarda en `ajustes.plan` y se sincroniza.
+- **Simulacro de jornada completa** (`#/jornada`): el examen entero en orden. Sesión 1 (4 h 40 min): Lectura crítica, Razonamiento cuantitativo, Competencias ciudadanas, Inglés y el ensayo; sesión 2: Análisis de problemáticas psicológicas (90 min) y, con la combinación 17, también Investigación en ciencias sociales (135 min cada uno, 4 h 30 min en total). Mide el tiempo por sesión, da el global aproximado de esa jornada y señala si bajaste al final de la sesión 1. Las jornadas se sincronizan como la colección `jornadas`; cada simulacro lleva el campo `jornada`.
 - **Inicio** con tu puntaje global aproximado y una tarjeta por módulo (preguntas vistas, % de aciertos, último simulacro). Los bancos se cargan solo cuando abres su módulo, así el inicio abre rápido.
 - **Vista de cada módulo:** qué evalúa (afirmaciones con su peso), simulacro con el reparto del examen, práctica rápida de 10 y práctica a tu medida por afirmación o parte, evidencia, tipo de texto, categoría, contexto o tema, con la respuesta al instante si quieres. En psicología siguen el simulacro completo, el mini simulacro y los filtros por contexto.
 - **Textos compartidos:** las preguntas de un mismo texto salen juntas. En pantallas anchas el texto queda en una columna fija a la izquierda con su propio desplazamiento; en el celular va arriba y se puede plegar (la app recuerda si lo plegaste). Los huecos de Inglés se resaltan y las historietas se ven por viñetas.

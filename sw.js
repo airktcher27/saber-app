@@ -1,11 +1,11 @@
 // Permite abrir Saber sin internet. Siempre intenta traer la versión nueva primero.
-const CACHE = "saber-v0.4.0";
+const CACHE = "saber-v0.5.0";
 const ARCHIVOS = [
   "./", "index.html", "css/temas.css", "css/estilos.css", "css/gatitos.css",
   "css/fuentes-sobrio.css", "css/movimiento.css", "js/apariencia.js", "js/movimiento.js",
   "fuentes/plus-jakarta-sans-latin-wght-normal.woff2", "fuentes/plus-jakarta-sans-latin-wght-italic.woff2",
   "fuentes/plus-jakarta-sans-latin-ext-wght-normal.woff2", "fuentes/plus-jakarta-sans-latin-ext-wght-italic.woff2",
-  "js/app.js", "js/logica.js", "js/registros.js", "js/bancos.js", "js/presentacion.js", "js/taller.js", "js/escritura-analisis.js",
+  "js/app.js", "js/logica.js", "js/registros.js", "js/bancos.js", "js/presentacion.js", "js/taller.js", "js/escritura-analisis.js", "js/plan.js", "js/plan-vista.js",
   // Bancos: la app los carga solo al abrir cada módulo, pero aquí se guardan todos para usarla sin internet.
   "js/datos/normas.js", "js/datos/rc-ayudas.js", "js/datos/concursos.js",
   "js/datos/evaluacion.js", "js/datos/intervencion.js", "js/datos/evaluacion-2.js", "js/datos/intervencion-2.js",

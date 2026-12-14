@@ -14,6 +14,7 @@ export function aRegistros(d) {
   for (const [id, e] of Object.entries(d.progreso || {})) r.push({ ...e, col: "progreso", id });
   for (const id of d.favoritas || []) r.push({ col: "favoritas", id });
   (d.ensayos || []).forEach((e) => r.push({ ...sin(e, "id"), col: "ensayos", id: e.id }));
+  (d.jornadas || []).forEach((j) => r.push({ ...sin(j, "id"), col: "jornadas", id: j.id }));
   return r;
 }
 
@@ -29,5 +30,6 @@ export function desdeRegistros(registros) {
     progreso: Object.fromEntries(de("progreso").map((p) => [p.id, limpiar(p, "id")])),
     favoritas: de("favoritas").map((f) => f.id),
     ensayos: de("ensayos").map((e) => limpiar(e)).sort((a, b) => (a.inicio || 0) - (b.inicio || 0)),
+    jornadas: de("jornadas").map((j) => limpiar(j)).sort((a, b) => (a.inicio || 0) - (b.inicio || 0)),
   };
 }

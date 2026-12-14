@@ -4,7 +4,7 @@
 // Inicio usa: hoyISO, pendientesDeRepaso(progreso, hoy), racha y fichasPlanas. No cambies sus firmas.
 import { crearAyudas } from "./datos/rc-ayudas.js";
 
-export const VERSION = "0.4.0";
+export const VERSION = "0.5.0";
 
 // Módulo «Análisis de problemáticas psicológicas» (guía ICFES Saber Pro):
 // 50 preguntas · Afirmación 1 (evaluación) 60 % · Afirmación 2 (intervención) 40 %.
