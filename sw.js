@@ -1,12 +1,17 @@
 // Permite abrir Saber sin internet. Siempre intenta traer la versión nueva primero.
-const CACHE = "saber-v0.2.0";
+const CACHE = "saber-v0.3.0";
 const ARCHIVOS = [
   "./", "index.html", "css/temas.css", "css/estilos.css", "css/gatitos.css",
   "css/fuentes-sobrio.css", "css/movimiento.css", "js/apariencia.js", "js/movimiento.js",
   "fuentes/plus-jakarta-sans-latin-wght-normal.woff2", "fuentes/plus-jakarta-sans-latin-wght-italic.woff2",
   "fuentes/plus-jakarta-sans-latin-ext-wght-normal.woff2", "fuentes/plus-jakarta-sans-latin-ext-wght-italic.woff2",
-  "js/app.js", "js/logica.js", "js/registros.js",
-  "js/datos/evaluacion.js", "js/datos/intervencion.js", "js/datos/concursos.js", "js/datos/normas.js",
+  "js/app.js", "js/logica.js", "js/registros.js", "js/bancos.js", "js/presentacion.js",
+  // Bancos: la app los carga solo al abrir cada módulo, pero aquí se guardan todos para usarla sin internet.
+  "js/datos/normas.js", "js/datos/rc-ayudas.js", "js/datos/concursos.js",
+  "js/datos/evaluacion.js", "js/datos/intervencion.js", "js/datos/evaluacion-2.js", "js/datos/intervencion-2.js",
+  "js/datos/lectura-a.js", "js/datos/lectura-b.js", "js/datos/cuantitativo.js",
+  "js/datos/ciudadanas-a.js", "js/datos/ciudadanas-b.js", "js/datos/ingles-a.js", "js/datos/ingles-b.js",
+  "js/datos/investigacion.js",
   "js/comun/sync.js", "js/comun/crypto.js", "js/comun/github.js", "js/comun/merge.js",
   "js/comun/store.js", "js/comun/errors.js", "js/comun/documento.js",
   "manifest.webmanifest", "img/icono.svg", "img/icono-192.png",

@@ -36,13 +36,13 @@
       if (a.fondo) document.querySelector('meta[name="theme-color"]').setAttribute("content", a.fondo);
     } catch {}
   </script>
-  <script src="js/apariencia.js?v=0.2.0"></script>
-  <link rel="stylesheet" href="css/temas.css?v=0.2.0">
-  <link rel="stylesheet" href="css/fuentes-sobrio.css?v=0.2.0">
-  <link rel="stylesheet" href="css/movimiento.css?v=0.2.0">
-  <link rel="stylesheet" href="css/estilos.css?v=0.2.0">
-  <link rel="stylesheet" href="css/gatitos.css?v=0.2.0">
-  <script src="js/movimiento.js?v=0.2.0" defer></script>
+  <script src="js/apariencia.js?v=0.3.0"></script>
+  <link rel="stylesheet" href="css/temas.css?v=0.3.0">
+  <link rel="stylesheet" href="css/fuentes-sobrio.css?v=0.3.0">
+  <link rel="stylesheet" href="css/movimiento.css?v=0.3.0">
+  <link rel="stylesheet" href="css/estilos.css?v=0.3.0">
+  <link rel="stylesheet" href="css/gatitos.css?v=0.3.0">
+  <script src="js/movimiento.js?v=0.3.0" defer></script>
 </head>
 <body>
   <header class="barra">
@@ -52,7 +52,6 @@
     </a>
     <nav class="pestanas" aria-label="Secciones">
       <a href="#inicio" data-vista="inicio">Inicio</a>
-      <a href="#saberpro" data-vista="saberpro">Saber Pro</a>
       <a href="#concursos" data-vista="concursos">Concursos</a>
       <a href="#repaso" data-vista="repaso">Repaso<span class="insignia oculto" id="insignia-repaso"></span></a>
       <a href="#normas" data-vista="normas">Normas</a>
@@ -68,7 +67,7 @@
   <main id="principal">
     <div id="avisos"></div>
     <section id="vista-inicio" class="vista" hidden></section>
-    <section id="vista-saberpro" class="vista" hidden></section>
+    <section id="vista-modulo" class="vista" hidden></section>
     <section id="vista-concursos" class="vista" hidden></section>
     <section id="vista-examen" class="vista" hidden></section>
     <section id="vista-resultado" class="vista" hidden></section>
@@ -110,12 +109,25 @@
         <p class="ap-ayuda">Suave deja solo fundidos. Apagado quita todo el movimiento en todas tus apps de este equipo. Durante un simulacro la pregunta nunca se mueve.</p>
       </div>
       <div class="ajustes-seccion">
+        <h3>Combinación de módulos de tu programa</h3>
+        <label class="campo"><span>Módulos específicos que presentas</span>
+          <select id="ajuste-combinacion">
+            <option value="">Sin elegir</option>
+            <option value="17">17 · Análisis de problemáticas psicológicas + Investigación en ciencias sociales</option>
+            <option value="18">18 · Análisis de problemáticas psicológicas + Intervención en procesos sociales</option>
+            <option value="19">19 · Solo Análisis de problemáticas psicológicas</option>
+          </select></label>
+        <p class="ayuda" id="nota-combinacion"></p>
+        <p class="ayuda">No pude confirmar cuál presenta Psicología en la UNAL; revísalo en tu citación del ICFES.</p>
+        <div class="botones-fila"><button type="button" class="boton mv-presiona" data-accion-app="abrir-ics">Practicar Investigación en ciencias sociales</button></div>
+      </div>
+      <div class="ajustes-seccion">
         <h3>Simulacros</h3>
         <div class="fila-campos">
-          <label class="campo"><span>Minutos para el simulacro completo (50)</span><input type="number" id="ajuste-minutos" min="20" max="240" step="5"></label>
+          <label class="campo"><span>Minutos para el simulacro de Análisis de problemáticas psicológicas (50 preguntas)</span><input type="number" id="ajuste-minutos" min="20" max="240" step="5"></label>
           <label class="campo"><span>Meta de aciertos (%)</span><input type="number" id="ajuste-meta" min="30" max="100" step="5"></label>
         </div>
-        <p class="ayuda">La guía del ICFES no fija un tiempo por módulo (depende de cuántos módulos presentes ese día). 90 minutos para 50 preguntas es un buen ritmo de entrenamiento; bájalo cuando vayas bien.</p>
+        <p class="ayuda">El ICFES no publica un tiempo por módulo (depende de cuántos módulos presentes ese día). Los demás módulos usan un tiempo sugerido: 50 minutos para Lectura crítica, Razonamiento cuantitativo y Competencias ciudadanas, 60 para Inglés y 90 para Investigación en ciencias sociales.</p>
       </div>
       <div class="ajustes-seccion">
         <h3>Sincronización</h3>
@@ -175,6 +187,6 @@
 
   <button class="mv-arriba" type="button" aria-label="Volver arriba">↑</button>
 
-  <script type="module" src="js/app.js?v=0.2.0"></script>
+  <script type="module" src="js/app.js?v=0.3.0"></script>
 </body>
 </html>
