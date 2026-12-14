@@ -81,7 +81,7 @@ test("cada archivo de bancos.js existe, y el service worker guarda todos los ban
   for (const f of ["js/bancos.js", "js/presentacion.js", "js/datos/rc-ayudas.js", "js/datos/normas.js", "js/app.js", "js/logica.js", "js/registros.js"]) assert.ok(sw.includes(`"${f}"`), f);
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(pkg.version, VERSION);
-  assert.equal(VERSION, "0.3.0");
+  assert.equal(VERSION, "0.4.0");
   const html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.ok(!html.includes("?v=0.2.0") && html.includes(`js/app.js?v=${VERSION}`), "index.html pide la versión nueva");
 });
@@ -438,7 +438,7 @@ test("compatibilidad: lo que importa Inicio no cambia", () => {
   };
   const r = aRegistros(d);
   assert.ok(r.every((x) => x.col && x.id));
-  assert.deepEqual(desdeRegistros(r), d);
+  assert.deepEqual(desdeRegistros(r), { ...d, ensayos: [] }); // 0.4.0 suma la colección de ensayos; Inicio no la lee
   const vuelta = desdeRegistros(r);
   assert.equal(vuelta.intentos.filter((i) => i.tipo === "simulacro" && i.modo === "saberpro").length, 1, "Inicio solo ve los de psicología como saberpro");
   assert.equal(vuelta.ajustes.meta, 75);

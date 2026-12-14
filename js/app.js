@@ -6,8 +6,9 @@ import {
   hoyISO, barajar, armarSaberPro, armarModulo, armarConcurso, ordenarParaPracticar, filtrar, calificar,
   registrarRespuesta, pendientesDeRepaso, enRepaso, estadisticas, racha, buscarFichas, fichasPlanas, INTERVALOS,
   modulosActivos, modulosVisibles, moduloDe, moduloDeId, moduloDeIntento, idBase, esPlantilla,
-  resumenModulo, estimarModulo, puntajeGlobal,
+  resumenModulo, estimarModulo, puntajeGlobal, GENERICOS, puntajeEnsayo, estimarEscritura, ensayosCalificados,
 } from "./logica.js";
+import { crearTaller } from "./taller.js";
 import { catalogo, cargarVarios, cargado, todosCargados } from "./bancos.js";
 import { escapar, htmlTexto, htmlTabla, htmlGrafico, huecoDe } from "./presentacion.js";
 import NORMAS from "./datos/normas.js";
@@ -76,13 +77,14 @@ function estiloCompartido() {
 // ---------- datos ----------
 // ajustes.combinacion: "" (sin elegir), "17", "18" o "19". Inicio lee ajustes.meta: no cambies su significado.
 const AJUSTES = () => ({ minutos: 90, meta: 70 });
-const datosIniciales = () => ({ esquema: 1, ajustes: AJUSTES(), intentos: [], progreso: {}, favoritas: [] });
+const datosIniciales = () => ({ esquema: 1, ajustes: AJUSTES(), intentos: [], progreso: {}, favoritas: [], ensayos: [] });
 function normalizarDatos(d) {
   if (!d || typeof d !== "object") return datosIniciales();
   d.ajustes = { ...AJUSTES(), ...(d.ajustes || {}) };
   d.intentos = Array.isArray(d.intentos) ? d.intentos : [];
   d.progreso = d.progreso && typeof d.progreso === "object" ? d.progreso : {};
   d.favoritas = Array.isArray(d.favoritas) ? d.favoritas : [];
+  d.ensayos = Array.isArray(d.ensayos) ? d.ensayos : [];
   d.esquema = 1;
   return d;
 }
@@ -101,7 +103,7 @@ const sync = await crearDocumento({
     if (datosCambiaron) {
       datos = normalizarDatos(clonar(sync.datos));
       aplicarApariencia();
-      if (vistaActual !== "examen") pintar();
+      if (vistaActual !== "examen" && !(vistaActual === "escritura" && taller.editando())) pintar();
       else pintarInsignia();
     }
     pintarEstadoSync(e, mensaje);
@@ -109,6 +111,12 @@ const sync = await crearDocumento({
 });
 datos = normalizarDatos(clonar(sync.datos));
 const guardar = () => sync.guardar(clonar(datos));
+const taller = crearTaller({
+  datos: () => datos, guardar, ir: (h) => ir(h), toast: (t) => toast(t), parametro: () => parametro,
+  fechaHora, duracion, plural, nuevoId, MODULOS, PUNTAJE, puntajeEnsayo, estimarEscritura, ensayosCalificados,
+});
+addEventListener("pagehide", () => taller.guardarAhora());
+document.addEventListener("visibilitychange", () => { if (document.hidden) taller.guardarAhora(); });
 
 // ---------- apariencia ----------
 const K_TEMA = "saber:tema";
@@ -216,7 +224,7 @@ function materialPregunta(p) {
 // #inicio · #/modulo/lc · #concursos · #examen · #resultado=<id> · #repaso · #normas[=<norma>] · #progreso
 let vistaActual = "inicio";
 let parametro = null;
-const VISTAS = ["inicio", "modulo", "concursos", "examen", "resultado", "repaso", "normas", "progreso"];
+const VISTAS = ["inicio", "modulo", "escritura", "concursos", "examen", "resultado", "repaso", "normas", "progreso"];
 function leerHash() {
   const h = decodeURIComponent(location.hash.slice(1));
   let v, p;
@@ -230,7 +238,7 @@ function ir(hash) {
   else location.hash = hash;
 }
 function pestanaDe(vista) {
-  if (vista === "modulo") return "inicio";
+  if (vista === "modulo" || vista === "escritura") return "inicio";
   if (vista !== "examen" && vista !== "resultado") return vista;
   const modo = vista === "resultado" ? datos.intentos.find((x) => x.id === parametro)?.modo : enCurso?.modo;
   return { cnsc: "concursos", repaso: "repaso" }[modo] || "inicio";
@@ -239,6 +247,7 @@ function aplicarRuta() {
   const r = leerHash();
   if (r.vista === "examen" && !enCurso) { ir("inicio"); return; }
   if (vistaActual === "examen" && r.vista !== "examen") { pausar(); clearInterval(reloj); }
+  if (vistaActual === "escritura") taller.salir();
   vistaActual = r.vista;
   parametro = r.parametro;
   for (const s of $$(".vista")) s.hidden = s.id !== `vista-${vistaActual}`;
@@ -273,6 +282,7 @@ function pintar() {
   switch (vistaActual) {
     case "inicio": return pintarInicio();
     case "modulo": return pintarModulo();
+    case "escritura": return taller.pintar($("#vista-escritura"), parametro);
     case "concursos": return pintarConcursos();
     case "examen": return pintarExamen();
     case "resultado": return pintarResultado();
@@ -294,7 +304,7 @@ function pintarInsignia() {
 
 // ---------- puntajes aproximados (sin cargar bancos) ----------
 function estimaciones() {
-  return Object.fromEntries(ACTIVOS.map((m) => [m, estimarModulo(m, datos)]));
+  return Object.fromEntries([...new Set([...ACTIVOS, ...GENERICOS])].map((m) => [m, estimarModulo(m, datos)]));
 }
 const ultimoSimulacro = (m) => [...datos.intentos].reverse().find((i) => i.tipo === "simulacro" && moduloDeIntento(i) === m);
 const avisoPuntaje = `<span class="aviso-puntaje">${escapar(PUNTAJE.aviso)}</span>`;
@@ -325,6 +335,22 @@ function tarjetaModulo(m, est, { oculto = false } = {}) {
       <span><b>${pct(r.pct)}</b> de aciertos</span>
     </span>
     <span class="modulo-pie">${ult ? `Último simulacro: <b>${ult.aciertos}/${ult.total}</b> · ${fechaCorta(hoyISO(new Date(ult.fin)))}` : `${cfg.n} preguntas · ${cfg.minutos} min sugeridos`}
+      ${est ? `<span class="modulo-puntaje" title="Puntaje aproximado, no es el oficial">≈ ${est.valor}</span>` : ""}</span>
+  </a>`;
+}
+
+function tarjetaEscritura(est) {
+  const cfg = MODULOS.ce;
+  const hechos = datos.ensayos.filter((e) => e.estado === "terminado");
+  const ult = ensayosCalificados(datos.ensayos).at(-1);
+  return `<a class="tarjeta modulo-tarjeta mv-vivo" href="#/escritura" data-modulo="ce">
+    <span class="modulo-cabeza"><span class="modulo-sigla" aria-hidden="true">CE</span><span class="insignia-tipo">Genérico</span></span>
+    <h3>${escapar(cfg.nombre)}</h3>
+    <span class="modulo-datos">
+      <span><b>${hechos.length}</b> ${hechos.length === 1 ? "ensayo escrito" : "ensayos escritos"}</span>
+      <span>Taller con reloj y rúbrica</span>
+    </span>
+    <span class="modulo-pie">${ult ? `Último ensayo: ${fechaCorta(hoyISO(new Date(ult.fin)))}` : `1 texto argumentativo · ${cfg.minutos} min sugeridos`}
       ${est ? `<span class="modulo-puntaje" title="Puntaje aproximado, no es el oficial">≈ ${est.valor}</span>` : ""}</span>
   </a>`;
 }
@@ -367,7 +393,7 @@ function pintarInicio() {
       </div>
     </div>
     <h2 class="subtitulo">Módulos genéricos</h2>
-    <div class="modulos">${genericos.map((m) => tarjetaModulo(m, est[m])).join("")}</div>
+    <div class="modulos">${genericos.map((m) => tarjetaModulo(m, est[m])).join("")}${tarjetaEscritura(est.ce)}</div>
     <h2 class="subtitulo">Módulos específicos</h2>
     <div class="modulos">${especificos.map((m) => tarjetaModulo(m, est[m])).join("")}
       ${combinacion === "18" ? `<div class="tarjeta modulo-tarjeta pendiente"><span class="modulo-cabeza"><span class="modulo-sigla" aria-hidden="true">IPS</span><span class="insignia-tipo">Específico</span></span>
@@ -984,7 +1010,12 @@ function pintarProgreso() {
       const sims = datos.intentos.filter((i) => i.tipo === "simulacro" && moduloDeIntento(i) === m).length;
       return `<button class="fila-historial fila-modulo mv-aparece" data-pestana-progreso="${m}"><b>${escapar(nombreModulo(m))}</b>
         <span>${r.vistas} vistas · ${pct(r.pct)}</span><span>${plural(sims, "simulacro", "simulacros")}</span><span class="modulo-puntaje-celda">${est[m] ? `≈ ${est[m].valor}` : "–"}</span></button>`;
-    }).join("");
+    }).join("") + (() => {
+      const hechos = datos.ensayos.filter((e) => e.estado === "terminado").length;
+      const cal = ensayosCalificados(datos.ensayos).length;
+      return `<button class="fila-historial fila-modulo mv-aparece" data-ir="/escritura"><b>${escapar(MODULOS.ce.nombre)}</b>
+        <span>${plural(hechos, "ensayo", "ensayos")}</span><span>${plural(cal, "calificado", "calificados")}</span><span class="modulo-puntaje-celda">${est.ce ? `≈ ${est.ce.valor}` : "–"}</span></button>`;
+    })();
     cuerpo = `
     <div class="tarjeta destacada">
       <div class="decorado" aria-hidden="true"></div>
