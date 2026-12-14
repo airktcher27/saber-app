@@ -1,33 +1,35 @@
-// Saber · entrenador del Saber Pro (Análisis de problemáticas psicológicas), concursos de la CNSC y normograma del psicólogo.
+// Saber · entrenador del Saber Pro (módulos genéricos y específicos), concursos de la CNSC y normograma del psicólogo.
 import { crearDocumento, ESTADOS } from "./comun/documento.js";
 import { aRegistros, desdeRegistros } from "./registros.js";
 import {
-  VERSION, SABER_PRO, CONTEXTOS, ENTIDADES, LETRAS, hoyISO, barajar,
-  armarSaberPro, armarConcurso, filtrar, calificar, registrarRespuesta, pendientesDeRepaso, enRepaso,
-  estadisticas, racha, buscarFichas, fichasPlanas, INTERVALOS,
+  VERSION, SABER_PRO, CONTEXTOS, ENTIDADES, LETRAS, MODULOS, ORDEN_MODULOS, COMBINACIONES, TIEMPOS_ICFES, PUNTAJE,
+  hoyISO, barajar, armarSaberPro, armarModulo, armarConcurso, ordenarParaPracticar, filtrar, calificar,
+  registrarRespuesta, pendientesDeRepaso, enRepaso, estadisticas, racha, buscarFichas, fichasPlanas, INTERVALOS,
+  modulosActivos, modulosVisibles, moduloDe, moduloDeId, moduloDeIntento, idBase, esPlantilla,
+  resumenModulo, estimarModulo, puntajeGlobal,
 } from "./logica.js";
-import evaluacion from "./datos/evaluacion.js";
-import intervencion from "./datos/intervencion.js";
-import concursos from "./datos/concursos.js";
+import { catalogo, cargarVarios, cargado, todosCargados } from "./bancos.js";
+import { escapar, htmlTexto, htmlTabla, htmlGrafico, huecoDe } from "./presentacion.js";
 import NORMAS from "./datos/normas.js";
 
-const BANCO = [...evaluacion, ...intervencion, ...concursos];
-const INDICE = new Map(BANCO.map((p) => [p.id, p]));
-const BANCO_SP = BANCO.filter((p) => p.modo === "saberpro");
-const BANCO_CN = BANCO.filter((p) => p.modo === "cnsc");
+const obtener = (id) => catalogo.get(id);
 const NORMA = new Map(NORMAS.map((n) => [n.id, n]));
 const FICHAS = fichasPlanas(NORMAS);
+const ACTIVOS = modulosActivos();
+const conocido = (id) => { const m = moduloDeId(id); return !!m && (m === "cnsc" || ACTIVOS.includes(m)); };
+const modulosDeIds = (ids) => [...new Set(ids.map(moduloDeId).filter(Boolean))];
+const nombreModulo = (m) => (m === "cnsc" ? "Concursos de la CNSC" : MODULOS[m]?.nombre || m);
+const corto = (m) => (m === "cnsc" ? "Concursos" : MODULOS[m]?.corto || m);
 
 // ---------- utilidades ----------
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 const $$ = (sel, raiz = document) => [...raiz.querySelectorAll(sel)];
 const nuevoId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const clonar = (o) => JSON.parse(JSON.stringify(o));
-const escapar = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const pct = (x) => (x === null || x === undefined ? "—" : `${Math.round(x * 100)} %`);
+const pct = (x) => (x === null || x === undefined ? "–" : `${Math.round(x * 100)} %`);
 // Cifras que cuentan al llegar a ellas (efecto 7). El valor final queda escrito en el HTML.
 const cuenta = (n, sufijo = "") => `<span data-mv-cuenta="${n}"${sufijo ? ` data-mv-sufijo="${sufijo}"` : ""}>${n}${sufijo}</span>`;
-const pctCuenta = (x) => (x === null || x === undefined ? "—" : cuenta(Math.round(x * 100), " %"));
+const pctCuenta = (x) => (x === null || x === undefined ? "–" : cuenta(Math.round(x * 100), " %"));
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 function preferencia(clave, porDefecto) {
   try { const v = localStorage.getItem(`saber:${clave}`); return v === null ? porDefecto : JSON.parse(v); } catch { return porDefecto; }
@@ -72,6 +74,7 @@ function estiloCompartido() {
 }
 
 // ---------- datos ----------
+// ajustes.combinacion: "" (sin elegir), "17", "18" o "19". Inicio lee ajustes.meta: no cambies su significado.
 const AJUSTES = () => ({ minutos: 90, meta: 70 });
 const datosIniciales = () => ({ esquema: 1, ajustes: AJUSTES(), intentos: [], progreso: {}, favoritas: [] });
 function normalizarDatos(d) {
@@ -138,13 +141,27 @@ function aplicarApariencia() {
 }
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => aplicarApariencia());
 
+// ---------- carga de bancos ----------
+// Si el banco de un módulo aún no está, pinta «Cargando…», lo trae y vuelve a pintar la misma vista.
+function asegurar(modulos, el) {
+  if (todosCargados(modulos)) return true;
+  const vista = vistaActual, param = parametro;
+  if (el) el.innerHTML = `<p class="vacio cargando" role="status">Cargando las preguntas…</p>`;
+  cargarVarios(modulos)
+    .then(() => { if (vistaActual === vista && parametro === param) pintar(); })
+    .catch(() => {
+      if (el && vistaActual === vista) el.innerHTML = `<p class="vacio">No pude cargar las preguntas. Revisa tu conexión y vuelve a intentarlo.</p><button class="boton mv-presiona" data-accion="recargar-vista">Intentar de nuevo</button>`;
+    });
+  return false;
+}
+
 // ---------- piezas de interfaz ----------
 function barras(lista, { meta = datos.ajustes.meta / 100, campoPct = "pct", detalle = (x) => `${x.aciertos}/${x.total ?? x.respuestas}` } = {}) {
   if (!lista.length) return `<p class="vacio">Aún no hay datos.</p>`;
   return `<div class="barras">${lista.map((x) => {
     const v = x[campoPct];
     const tono = v === null ? "" : v >= meta ? "bien" : v >= meta - 0.15 ? "cuidado" : "riesgo";
-    return `<div class="barra-fila"><span class="barra-nombre">${escapar(x.nombre)}</span>
+    return `<div class="barra-fila"><span class="barra-nombre" title="${escapar(x.nombre)}">${escapar(x.nombre)}</span>
       <span class="barra-pista"><i class="mv-llena ${tono}" style="width:${v === null ? 0 : Math.round(v * 100)}%"></i><b class="marca-meta" style="left:${Math.round(meta * 100)}%"></b></span>
       <span class="barra-valor">${pct(v)} <small>${escapar(detalle(x))}</small></span></div>`;
   }).join("")}</div>`;
@@ -155,14 +172,20 @@ function chipsNormas(ids) {
     `<button type="button" class="chip mv-presiona chip-norma" data-ir-norma="${escapar(id)}">§ ${escapar(NORMA.get(id).nombre)}</button>`).join("");
 }
 
-function etiquetaPregunta(p, { completa = true } = {}) {
+function etiquetaPregunta(p, { completa = true, conModulo = false } = {}) {
+  const m = moduloDe(p);
   const partes = [];
-  if (p.modo === "saberpro") {
-    partes.push(`${SABER_PRO.afirmaciones[p.afirmacion]} · ${p.evidencia}`);
-    partes.push(CONTEXTOS[p.contexto] || p.contexto);
+  if (conModulo) partes.push(corto(m));
+  if (m === "cnsc") {
+    partes.push(p.entidad, p.componente === "comportamental" ? "Comportamental" : "Funcional");
+  } else if (m === "app") {
+    partes.push(`${SABER_PRO.afirmaciones[p.afirmacion]} · ${p.evidencia}`, CONTEXTOS[p.contexto] || p.contexto);
   } else {
-    partes.push(p.entidad);
-    partes.push(p.componente === "comportamental" ? "Comportamental" : "Funcional");
+    const cfg = MODULOS[m];
+    const af = cfg?.afirmaciones?.[p.afirmacion]?.nombre;
+    partes.push(m === "en" ? af?.split(" · ")[0] : af);
+    if (p.evidencia) partes.push(p.evidencia);
+    if (cfg?.categorias?.[p.categoria] && p.categoria !== "situacion") partes.push(cfg.categorias[p.categoria]);
   }
   if (completa) partes.push(p.tema);
   return partes.filter(Boolean).map((t) => `<span>${escapar(t)}</span>`).join("");
@@ -175,25 +198,42 @@ function revision(p, respuesta) {
     const porque = i !== p.correcta && i === respuesta && p.porQueNo?.[i] ? `<p class="porque">${escapar(p.porQueNo[i])}</p>` : "";
     return `<li class="opcion-rev ${clase}"><span class="letra">${LETRAS[i]}</span><div><p>${escapar(o)}</p>${porque}</div></li>`;
   }).join("");
-  const otras = p.porQueNo.map((t, i) => (t && i !== respuesta ? `<li><b>${LETRAS[i]}.</b> ${escapar(t)}</li>` : "")).join("");
-  return `<ol class="opciones-rev">${opciones}</ol>
+  const otras = (p.porQueNo || []).map((t, i) => (t && i !== respuesta ? `<li><b>${LETRAS[i]}.</b> ${escapar(t)}</li>` : "")).join("");
+  return `<ol class="opciones-rev${opcionesCompactas(p) ? " compactas" : ""}">${opciones}</ol>
     <div class="explicacion"><b>Por qué ${LETRAS[p.correcta]}:</b> ${escapar(p.explicacion)}</div>
     ${otras ? `<details class="otras"><summary>Por qué no las demás</summary><ul>${otras}</ul></details>` : ""}
     ${p.normas?.length ? `<div class="chips-normas">${chipsNormas(p.normas)}</div>` : ""}`;
 }
+// Opciones cortas (por ejemplo, las 8 palabras de la parte 1 de Inglés) van en rejilla.
+const opcionesCompactas = (p) => p.opciones.length > 4 && p.opciones.every((o) => String(o).length <= 24);
+
+// Caso, tabla y gráfica propios de la pregunta.
+function materialPregunta(p) {
+  return `${p.caso ? `<div class="caso">${escapar(p.caso)}</div>` : ""}${p.tabla ? htmlTabla(p.tabla) : ""}${p.grafico ? htmlGrafico(p.grafico) : ""}`;
+}
 
 // ---------- rutas ----------
+// #inicio · #/modulo/lc · #concursos · #examen · #resultado=<id> · #repaso · #normas[=<norma>] · #progreso
 let vistaActual = "inicio";
 let parametro = null;
-const VISTAS = ["inicio", "saberpro", "concursos", "examen", "resultado", "repaso", "normas", "progreso"];
+const VISTAS = ["inicio", "modulo", "concursos", "examen", "resultado", "repaso", "normas", "progreso"];
 function leerHash() {
   const h = decodeURIComponent(location.hash.slice(1));
-  const [v, p] = h.split("=");
+  let v, p;
+  if (h.startsWith("/")) [v, p] = h.slice(1).split("/");
+  else [v, p] = h.split("=");
+  if (v === "saberpro") { v = "modulo"; p = "app"; } // enlaces de la versión 0.2.0
   return { vista: VISTAS.includes(v) ? v : "inicio", parametro: p ?? null };
 }
 function ir(hash) {
   if (location.hash === `#${hash}`) aplicarRuta();
   else location.hash = hash;
+}
+function pestanaDe(vista) {
+  if (vista === "modulo") return "inicio";
+  if (vista !== "examen" && vista !== "resultado") return vista;
+  const modo = vista === "resultado" ? datos.intentos.find((x) => x.id === parametro)?.modo : enCurso?.modo;
+  return { cnsc: "concursos", repaso: "repaso" }[modo] || "inicio";
 }
 function aplicarRuta() {
   const r = leerHash();
@@ -202,8 +242,7 @@ function aplicarRuta() {
   vistaActual = r.vista;
   parametro = r.parametro;
   for (const s of $$(".vista")) s.hidden = s.id !== `vista-${vistaActual}`;
-  const modo = vistaActual === "resultado" ? datos.intentos.find((x) => x.id === parametro)?.modo : enCurso?.modo;
-  const pestana = vistaActual === "examen" || vistaActual === "resultado" ? ({ cnsc: "concursos", repaso: "repaso" }[modo] || "saberpro") : vistaActual;
+  const pestana = pestanaDe(vistaActual);
   for (const a of $$(".pestanas a")) {
     if (a.dataset.vista === pestana) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
@@ -233,7 +272,7 @@ function pintar() {
   pintarInsignia();
   switch (vistaActual) {
     case "inicio": return pintarInicio();
-    case "saberpro": return pintarSaberPro();
+    case "modulo": return pintarModulo();
     case "concursos": return pintarConcursos();
     case "examen": return pintarExamen();
     case "resultado": return pintarResultado();
@@ -243,12 +282,22 @@ function pintar() {
   }
 }
 
+// Repaso pendiente: cuenta por el progreso (sin cargar bancos), solo ids de módulos que existen.
+const INDICE_CONOCIDOS = { has: conocido };
+const pendientes = () => pendientesDeRepaso(datos.progreso, hoyISO(), INDICE_CONOCIDOS);
 function pintarInsignia() {
-  const n = pendientesDeRepaso(datos.progreso, hoyISO(), INDICE).length;
+  const n = pendientes().length;
   const b = $("#insignia-repaso");
   b.textContent = n;
   b.classList.toggle("oculto", !n);
 }
+
+// ---------- puntajes aproximados (sin cargar bancos) ----------
+function estimaciones() {
+  return Object.fromEntries(ACTIVOS.map((m) => [m, estimarModulo(m, datos)]));
+}
+const ultimoSimulacro = (m) => [...datos.intentos].reverse().find((i) => i.tipo === "simulacro" && moduloDeIntento(i) === m);
+const avisoPuntaje = `<span class="aviso-puntaje">${escapar(PUNTAJE.aviso)}</span>`;
 
 // ---------- inicio ----------
 function fichaDelDia() {
@@ -261,29 +310,76 @@ function diasEstudiados() {
   return dias;
 }
 
+let verOtros = false;
+function tarjetaModulo(m, est, { oculto = false } = {}) {
+  const cfg = MODULOS[m];
+  const r = resumenModulo(datos.progreso, m);
+  const ult = ultimoSimulacro(m);
+  const combinacion = datos.ajustes.combinacion;
+  const etiqueta = cfg.tipo === "generico" ? "Genérico" : cfg.opcional && !COMBINACIONES[combinacion]?.modulos.includes(m) ? "Opcional" : "Específico";
+  return `<a class="tarjeta modulo-tarjeta mv-vivo${oculto ? " otro" : ""}" href="#/modulo/${m}" data-modulo="${m}">
+    <span class="modulo-cabeza"><span class="modulo-sigla" aria-hidden="true">${escapar(m.toUpperCase())}</span><span class="insignia-tipo${etiqueta === "Opcional" ? " opcional" : ""}">${etiqueta}</span></span>
+    <h3>${escapar(cfg.nombre)}</h3>
+    <span class="modulo-datos">
+      <span><b>${r.vistas}</b> ${r.vistas === 1 ? "pregunta vista" : "preguntas vistas"}</span>
+      <span><b>${pct(r.pct)}</b> de aciertos</span>
+    </span>
+    <span class="modulo-pie">${ult ? `Último simulacro: <b>${ult.aciertos}/${ult.total}</b> · ${fechaCorta(hoyISO(new Date(ult.fin)))}` : `${cfg.n} preguntas · ${cfg.minutos} min sugeridos`}
+      ${est ? `<span class="modulo-puntaje" title="Puntaje aproximado, no es el oficial">≈ ${est.valor}</span>` : ""}</span>
+  </a>`;
+}
+
 function pintarInicio() {
-  const st = estadisticas(datos.progreso, BANCO);
-  const pend = pendientesDeRepaso(datos.progreso, hoyISO(), INDICE).length;
-  const ultimo = [...datos.intentos].reverse().find((i) => i.tipo === "simulacro");
+  const pend = pendientes().length;
   const f = fichaDelDia();
   const n = racha(diasEstudiados());
+  const est = estimaciones();
+  const global = puntajeGlobal(est);
+  const combinacion = datos.ajustes.combinacion || "";
+  const visibles = modulosVisibles(combinacion);
+  const ocultos = ACTIVOS.filter((m) => !visibles.includes(m));
+  const genericos = visibles.filter((m) => MODULOS[m].tipo === "generico");
+  const especificos = visibles.filter((m) => MODULOS[m].tipo === "especifico");
+  const vistasTotal = ACTIVOS.reduce((s, m) => s + resumenModulo(datos.progreso, m).vistas, 0);
+  const conDatos = global.con.map((m) => MODULOS[m].nombre);
+  const faltan = global.faltan.map((m) => (MODULOS[m].activo === false ? `${MODULOS[m].nombre} (aún no está en la app)` : MODULOS[m].nombre));
+  const flojo = ACTIVOS.filter((m) => est[m]).sort((a, b) => est[a].valor - est[b].valor)[0];
+  const ultimo = [...datos.intentos].reverse().find((i) => i.tipo === "simulacro");
   $("#vista-inicio").innerHTML = `
     <div class="tarjeta destacada intro">
       <div class="decorado" aria-hidden="true"></div>
       <span class="etiqueta-destacada">Saber Pro · concursos · normas</span>
-      <h1 class="destacada-titulo">Tu entrenador</h1>
-      <p>Simulacros cronometrados del módulo <b>Análisis de problemáticas psicológicas</b> (50 preguntas: 60 % evaluación, 40 % intervención), práctica para concursos de la <b>CNSC</b> y las normas que rigen tu profesión, con lo que te exigen en la práctica.</p>
+      <div class="global">
+        <div class="global-cifra">
+          <span class="destacada-cifra">${global.valor === null ? "–" : `≈ ${cuenta(global.valor)}`}<small>/300</small></span>
+          <span class="global-nombre">Puntaje global aproximado</span>
+        </div>
+        <div class="global-texto">
+          <p>${global.valor === null
+            ? "Haz un simulacro (o practica un poco) en cualquiera de los módulos genéricos y aquí verás una estimación de tu puntaje global."
+            : `Promedio de ${conDatos.join(", ")}.`}${faltan.length ? ` Falta${faltan.length === 1 ? "" : "n"}: ${escapar(faltan.join(", "))}.` : ""}</p>
+          <p class="sutil">${escapar(PUNTAJE.aviso)}: el ICFES usa otro modelo.</p>
+        </div>
+      </div>
       <div class="botones-fila">
-        <button class="boton mv-presiona primario" data-accion="simulacro-completo">Simulacro completo</button>
-        <button class="boton mv-presiona" data-accion="simulacro-mini">Mini simulacro (20)</button>
-        ${pend ? `<button class="boton mv-presiona" data-accion="repasar">Repasar hoy (${pend})</button>` : ""}
+        ${pend ? `<button class="boton mv-presiona primario" data-accion="repasar">Repasar hoy (${pend})</button>` : ""}
+        <a class="boton mv-presiona${pend ? "" : " primario"}" href="#/modulo/${flojo || "lc"}">${flojo ? `Practicar ${escapar(MODULOS[flojo].nombre)}` : "Empezar por Lectura crítica"}</a>
       </div>
     </div>
+    <h2 class="subtitulo">Módulos genéricos</h2>
+    <div class="modulos">${genericos.map((m) => tarjetaModulo(m, est[m])).join("")}</div>
+    <h2 class="subtitulo">Módulos específicos</h2>
+    <div class="modulos">${especificos.map((m) => tarjetaModulo(m, est[m])).join("")}
+      ${combinacion === "18" ? `<div class="tarjeta modulo-tarjeta pendiente"><span class="modulo-cabeza"><span class="modulo-sigla" aria-hidden="true">IPS</span><span class="insignia-tipo">Específico</span></span>
+        <h3>Intervención en procesos sociales</h3><span class="modulo-pie">Este módulo aún no está en la app.</span></div>` : ""}
+      ${verOtros ? ocultos.map((m) => tarjetaModulo(m, est[m], { oculto: true })).join("") : ""}
+    </div>
+    ${ocultos.length ? `<button type="button" class="enlace" data-accion="ver-otros">${verOtros ? "Ocultar los otros módulos" : "Ver otros módulos"}</button>` : ""}
     <div class="cifras">
-      <div class="cifra"><span class="cifra-valor">${pctCuenta(st.pct)}</span><span class="cifra-nombre">de aciertos</span></div>
-      <div class="cifra"><span class="cifra-valor">${cuenta(st.vistas)}<small>/${st.banco}</small></span><span class="cifra-nombre">preguntas vistas</span></div>
+      <div class="cifra"><span class="cifra-valor">${cuenta(vistasTotal)}</span><span class="cifra-nombre">preguntas vistas</span></div>
       <div class="cifra"><span class="cifra-valor">${cuenta(pend)}</span><span class="cifra-nombre">por repasar hoy</span></div>
       <div class="cifra"><span class="cifra-valor">${cuenta(n)}</span><span class="cifra-nombre">${n === 1 ? "día seguido" : "días seguidos"}</span></div>
+      <div class="cifra"><span class="cifra-valor">${cuenta(datos.intentos.length)}</span><span class="cifra-nombre">intentos</span></div>
     </div>
     <div class="dos-columnas">
       <div class="tarjeta">
@@ -297,93 +393,151 @@ function pintarInicio() {
       <div class="tarjeta">
         <h2 class="subtitulo">Para hoy</h2>
         <ul class="lista-acciones">
-          <li><button class="enlace-fila mv-vivo" data-accion="practica-debil"><b>Practicar tu tema más flojo</b><span>${st.temasDebiles[0] ? escapar(st.temasDebiles[0].nombre) + ` · ${pct(st.temasDebiles[0].pct)}` : "Aparece cuando respondas algunas preguntas"}</span></button></li>
-          <li><button class="enlace-fila mv-vivo" data-accion="practica-nuevas"><b>10 preguntas que no has visto</b><span>${plural(BANCO_SP.filter((p) => !datos.progreso[p.id]?.vistos).length, "nueva", "nuevas")} en el banco del Saber Pro</span></button></li>
-          <li><button class="enlace-fila mv-vivo" data-ir="concursos"><b>Concurso ICBF o Medicina Legal</b><span>${BANCO_CN.length} preguntas de juicio profesional y situacional</span></button></li>
-          ${ultimo ? `<li><button class="enlace-fila mv-vivo" data-ir="resultado=${escapar(ultimo.id)}"><b>Último simulacro: ${ultimo.aciertos}/${ultimo.total}</b><span>${fechaHora(ultimo.fin)} · ${pct(ultimo.total ? ultimo.aciertos / ultimo.total : 0)}</span></button></li>` : ""}
+          <li><button class="enlace-fila mv-vivo" data-ir="repaso"><b>Repaso espaciado</b><span>${pend ? `${plural(pend, "pregunta te toca", "preguntas te tocan")} hoy` : "Hoy no te toca nada; vuelve cuando falles alguna"}</span></button></li>
+          ${flojo ? `<li><button class="enlace-fila mv-vivo" data-ir="/modulo/${flojo}"><b>Refuerza ${escapar(MODULOS[flojo].nombre)}</b><span>Es tu módulo con el puntaje aproximado más bajo (≈ ${est[flojo].valor})</span></button></li>` : ""}
+          <li><button class="enlace-fila mv-vivo" data-ir="concursos"><b>Concurso ICBF o Medicina Legal</b><span>Preguntas de juicio profesional y situacional</span></button></li>
+          ${ultimo ? `<li><button class="enlace-fila mv-vivo" data-ir="resultado=${escapar(ultimo.id)}"><b>Último simulacro: ${ultimo.aciertos}/${ultimo.total}</b><span>${escapar(ultimo.titulo)} · ${fechaHora(ultimo.fin)}</span></button></li>` : ""}
         </ul>
       </div>
     </div>`;
 }
 
-// ---------- Saber Pro ----------
-let filtrosPractica = preferencia("filtros", { afirmacion: "", evidencia: "", contexto: "", tema: "", cuantas: "10", soloNuevas: false });
+// ---------- vista de un módulo ----------
+const K_FILTROS = (m) => (m === "app" ? "filtros" : `filtros-${m}`); // "filtros" es la clave de la versión 0.2.0
+const FILTROS_BASE = { afirmacion: "", evidencia: "", categoria: "", contexto: "", tema: "", cuantas: "10", soloNuevas: false, inmediata: true };
+const filtrosDe = (m) => ({ ...FILTROS_BASE, ...preferencia(K_FILTROS(m), {}) });
+const minutosDe = (m) => (m === "app" ? datos.ajustes.minutos : MODULOS[m].minutos);
 
-function pintarSaberPro() {
-  const min = datos.ajustes.minutos;
-  const cuenta = (f) => BANCO_SP.filter(f).length;
-  const temas = [...new Set(BANCO_SP.map((p) => p.tema))].sort((a, b) => a.localeCompare(b, "es"));
-  const fp = filtrosPractica;
-  const disponibles = filtrar(BANCO_SP, fp).filter((p) => !fp.soloNuevas || !datos.progreso[p.id]?.vistos).length;
-  $("#vista-saberpro").innerHTML = `
-    <div class="cabeza-vista"><h1>Saber Pro</h1></div>
-    <p class="intro-texto">Módulo <b>Análisis de problemáticas psicológicas</b>: 50 preguntas de selección múltiple con única respuesta, en contextos social, clínico y de la salud, educativo y organizacional, con el Código Deontológico y Bioético de fondo. Todas las preguntas de aquí son originales, escritas para practicar el estilo del examen.</p>
+function poolPractica(m, f) {
+  return filtrar(catalogo.banco(m), { afirmacion: f.afirmacion, evidencia: f.evidencia, categoria: f.categoria, contexto: f.contexto, tema: f.tema })
+    .filter((p) => !f.soloNuevas || !datos.progreso[idBase(p.id)]?.vistos);
+}
+
+function pintarModulo() {
+  const m = parametro;
+  const el = $("#vista-modulo");
+  const cfg = MODULOS[m];
+  if (!cfg || !ACTIVOS.includes(m)) { el.innerHTML = `<p class="vacio">Ese módulo no existe en la app.</p><a class="boton mv-presiona" href="#inicio">Volver al inicio</a>`; return; }
+  if (!asegurar([m], el)) return;
+  const banco = catalogo.banco(m);
+  const f = filtrosDe(m);
+  const cuantos = (fn) => banco.filter(fn).length;
+  const temas = [...new Set(banco.map((p) => p.tema).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
+  const hayContexto = banco.some((p) => p.contexto);
+  const evidencias = Object.values(cfg.afirmaciones).flatMap((a) => Object.entries(a.evidencias || {}));
+  const disponibles = poolPractica(m, f).length;
+  const nPractica = f.cuantas === "todas" ? disponibles : Math.min(Number(f.cuantas), disponibles);
+  const st = estadisticas(datos.progreso, banco, { modulo: m });
+  const est = estimarModulo(m, datos);
+  const sims = datos.intentos.filter((i) => i.tipo === "simulacro" && moduloDeIntento(i) === m && i.total >= 10);
+  const min = minutosDe(m);
+  const etAf = cfg.etiquetaAfirmacion;
+  const combinacion = datos.ajustes.combinacion;
+  const textos = new Set(banco.map((p) => p.textoId).filter(Boolean)).size;
+  el.innerHTML = `
+    <a class="enlace volver" href="#inicio">← Inicio</a>
+    <div class="cabeza-vista"><h1>${escapar(cfg.nombre)}</h1>
+      <span class="insignia-tipo${cfg.opcional && !COMBINACIONES[combinacion]?.modulos.includes(m) ? " opcional" : ""}">${cfg.tipo === "generico" ? "Genérico" : cfg.opcional && !COMBINACIONES[combinacion]?.modulos.includes(m) ? "Opcional" : "Específico"}</span></div>
+    <p class="intro-texto">${escapar(cfg.descripcion)} Las ${esPlantilla(banco[0]) ? `${banco.length} plantillas` : `${banco.length} preguntas`}${textos ? ` (con ${textos} textos compartidos)` : ""} son originales, escritas para practicar el estilo del examen.</p>
     <div class="rejilla">
       <div class="tarjeta modo">
-        <h2>Simulacro completo</h2>
-        <p>50 preguntas con el reparto del examen: 30 de evaluación y 20 de intervención, proporcionales a las evidencias. Ves las respuestas al terminar.</p>
-        <p class="meta-modo">${min} minutos · se pausa si cierras la app</p>
-        <button class="boton mv-presiona primario" data-accion="simulacro-completo">Empezar</button>
+        <h2>Simulacro${m === "app" ? " completo" : ""}</h2>
+        <p>${cfg.n} preguntas con el reparto del examen por ${etAf === "Parte" ? "parte" : "afirmación"}. Ves las respuestas al terminar.</p>
+        <p class="meta-modo">${min} minutos de tiempo sugerido · se pausa si cierras la app</p>
+        <button class="boton mv-presiona primario" data-accion="simulacro" data-modulo="${m}">Empezar</button>
       </div>
-      <div class="tarjeta modo">
+      ${m === "app" ? `<div class="tarjeta modo">
         <h2>Mini simulacro</h2>
         <p>20 preguntas con el mismo reparto (12 y 8), para un rato corto entre clases.</p>
         <p class="meta-modo">${Math.round((min * 20) / 50)} minutos</p>
         <button class="boton mv-presiona" data-accion="simulacro-mini">Empezar</button>
+      </div>` : ""}
+      <div class="tarjeta modo">
+        <h2>Práctica rápida</h2>
+        <p>10 preguntas de todo el módulo, con la respuesta y la explicación después de cada una.</p>
+        <p class="meta-modo">Sin tiempo</p>
+        <button class="boton mv-presiona" data-accion="practica-rapida" data-modulo="${m}">Practicar 10</button>
       </div>
     </div>
+    <p class="ayuda nota-tiempo">${escapar(TIEMPOS_ICFES)}${m === "app" ? " El tiempo de este simulacro lo cambias en Ajustes." : ""}</p>
     <div class="tarjeta">
-      <h2 class="subtitulo">Práctica libre <span class="sutil">· corrección al instante</span></h2>
-      <form id="form-practica" class="filtros" onsubmit="return false">
-        <label class="campo"><span>Afirmación</span><select name="afirmacion">
-          <option value="">Las dos (${BANCO_SP.length})</option>
-          <option value="1">Evaluación (${cuenta((p) => p.afirmacion === 1)})</option>
-          <option value="2">Intervención (${cuenta((p) => p.afirmacion === 2)})</option></select></label>
-        <label class="campo"><span>Evidencia</span><select name="evidencia"><option value="">Todas</option>
-          ${Object.entries(SABER_PRO.evidencias).map(([k, v]) => `<option value="${k}">${k} · ${escapar(v)} (${cuenta((p) => p.evidencia === k)})</option>`).join("")}</select></label>
-        <label class="campo"><span>Contexto</span><select name="contexto"><option value="">Todos</option>
-          ${Object.entries(CONTEXTOS).map(([k, v]) => `<option value="${k}">${escapar(v)} (${cuenta((p) => p.contexto === k)})</option>`).join("")}</select></label>
+      <h2 class="subtitulo">Qué evalúa</h2>
+      <ul class="afirmaciones">${Object.entries(cfg.afirmaciones).map(([k, a]) => `<li>
+        <div class="afirmacion-cabeza"><b>${etAf === "Parte" ? "" : `${etAf} ${k} · `}${escapar(a.nombre)}</b><span class="peso">${a.peso} %</span></div>
+        <span class="peso-pista" aria-hidden="true"><i style="width:${a.peso}%"></i></span>
+        <p>${escapar(a.descripcion)}</p>
+        ${a.evidencias ? `<ul class="evidencias">${Object.entries(a.evidencias).map(([e, t]) => `<li>${e} · ${escapar(t)}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ul>
+    </div>
+    <div class="tarjeta">
+      <h2 class="subtitulo">Práctica a tu medida</h2>
+      <form id="form-practica" class="filtros" onsubmit="return false" data-modulo="${m}">
+        <label class="campo"><span>${etAf}</span><select name="afirmacion"><option value="">${etAf === "Parte" ? "Todas las partes" : "Todas"} (${banco.length})</option>
+          ${Object.entries(cfg.afirmaciones).map(([k, a]) => `<option value="${k}">${etAf === "Parte" ? "" : `${k} · `}${escapar(a.nombre)} (${cuantos((p) => String(p.afirmacion) === k)})</option>`).join("")}</select></label>
+        ${evidencias.length ? `<label class="campo"><span>Evidencia</span><select name="evidencia"><option value="">Todas</option>
+          ${evidencias.map(([k, v]) => `<option value="${k}">${k} · ${escapar(v)} (${cuantos((p) => p.evidencia === k)})</option>`).join("")}</select></label>` : ""}
+        ${cfg.categorias ? `<label class="campo"><span>${escapar(cfg.etiquetaCategoria)}</span><select name="categoria"><option value="">Todas</option>
+          ${Object.entries(cfg.categorias).filter(([k]) => cuantos((p) => p.categoria === k)).map(([k, v]) => `<option value="${k}">${escapar(v)} (${cuantos((p) => p.categoria === k)})</option>`).join("")}</select></label>` : ""}
+        ${hayContexto ? `<label class="campo"><span>Contexto</span><select name="contexto"><option value="">Todos</option>
+          ${Object.entries(CONTEXTOS).filter(([k]) => cuantos((p) => p.contexto === k)).map(([k, v]) => `<option value="${k}">${escapar(v)} (${cuantos((p) => p.contexto === k)})</option>`).join("")}</select></label>` : ""}
         <label class="campo"><span>Tema</span><select name="tema"><option value="">Todos</option>
           ${temas.map((t) => `<option value="${escapar(t)}">${escapar(t)}</option>`).join("")}</select></label>
         <label class="campo"><span>Cuántas</span><select name="cuantas"><option value="10">10</option><option value="20">20</option><option value="todas">Todas</option></select></label>
         <label class="casilla"><input type="checkbox" name="soloNuevas"> Solo las que no he visto</label>
+        <label class="casilla"><input type="checkbox" name="inmediata"> Ver la respuesta después de cada pregunta</label>
       </form>
-      <div class="botones-fila"><button class="boton mv-presiona primario" data-accion="practica-libre" ${disponibles ? "" : "disabled"}>Practicar ${disponibles ? `(${fp.cuantas === "todas" ? disponibles : Math.min(Number(fp.cuantas), disponibles)})` : "· no hay preguntas con esos filtros"}</button></div>
+      ${textos ? `<p class="ayuda">Las preguntas de un mismo texto salen juntas, con el texto a la vista.</p>` : ""}
+      <div class="botones-fila"><button class="boton mv-presiona primario" data-accion="practica-libre" data-modulo="${m}" ${disponibles ? "" : "disabled"}>Practicar ${disponibles ? `(${nPractica})` : "· no hay preguntas con esos filtros"}</button></div>
     </div>
-    <details class="tarjeta como-es">
-      <summary>Cómo es el módulo (guía del ICFES)</summary>
-      <ul>
-        <li><b>Afirmación 1 · Evaluación (60 %):</b> comprende el proceso de evaluación de problemáticas psicológicas en individuos, grupos, organizaciones y comunidades.</li>
-        ${["1.1", "1.2", "1.3"].map((k) => `<li class="sub">${k} · ${escapar(SABER_PRO.evidencias[k])}</li>`).join("")}
-        <li><b>Afirmación 2 · Intervención (40 %):</b> comprende el proceso de intervención, considerando factores biológicos y socioculturales, el contexto y la ética profesional.</li>
-        ${["2.1", "2.2"].map((k) => `<li class="sub">${k} · ${escapar(SABER_PRO.evidencias[k])}</li>`).join("")}
-        <li>Lo presentan estudiantes con al menos el 75 % de los créditos aprobados que su universidad inscribe en el módulo.</li>
-      </ul>
-    </details>`;
-  const f = $("#form-practica").elements;
-  for (const [k, v] of Object.entries(fp)) if (f[k]) f[k].type === "checkbox" ? (f[k].checked = !!v) : (f[k].value = v);
-  $("#form-practica").addEventListener("change", () => {
-    filtrosPractica = { afirmacion: f.afirmacion.value, evidencia: f.evidencia.value, contexto: f.contexto.value, tema: f.tema.value, cuantas: f.cuantas.value, soloNuevas: f.soloNuevas.checked };
-    guardarPreferencia("filtros", filtrosPractica);
-    pintarSaberPro();
+    <h2 class="subtitulo">Tu avance</h2>
+    <div class="cifras">
+      <div class="cifra"><span class="cifra-valor">${pctCuenta(st.pct)}</span><span class="cifra-nombre">de aciertos</span></div>
+      <div class="cifra"><span class="cifra-valor">${cuenta(st.vistas)}<small>/${st.banco}</small></span><span class="cifra-nombre">${esPlantilla(banco[0]) ? "plantillas vistas" : "preguntas vistas"}</span></div>
+      <div class="cifra"><span class="cifra-valor">${est ? `≈ ${cuenta(est.valor)}` : "–"}</span><span class="cifra-nombre">puntaje aproximado${est ? (est.fuente === "simulacros" ? " (simulacros)" : " (práctica)") : ""}</span></div>
+      <div class="cifra"><span class="cifra-valor">${cuenta(sims.length)}</span><span class="cifra-nombre">${sims.length === 1 ? "simulacro" : "simulacros"}</span></div>
+    </div>
+    ${sims.length >= 2 ? `<div class="tarjeta"><h2 class="subtitulo">Tus simulacros</h2>${grafica(sims)}</div>` : ""}
+    <div class="dos-columnas">
+      <div class="tarjeta"><h2 class="subtitulo">Por ${etAf === "Parte" ? "parte" : "afirmación"}</h2>${barras(st.porAfirmacion, { detalle: (x) => `${x.aciertos}/${x.respuestas}` })}
+        ${evidencias.length ? `<h2 class="subtitulo">Por evidencia</h2>${barras(st.porEvidencia.filter((x) => x.respuestas), { detalle: (x) => `${x.aciertos}/${x.respuestas}` })}` : ""}</div>
+      <div class="tarjeta">${cfg.categorias ? `<h2 class="subtitulo">Por ${escapar(cfg.etiquetaCategoria.toLowerCase())}</h2>${barras(st.porCategoria.filter((x) => x.respuestas), { detalle: (x) => `${x.aciertos}/${x.respuestas}` })}` : ""}
+        ${hayContexto ? `<h2 class="subtitulo">Por contexto</h2>${barras(st.porContexto.filter((x) => x.respuestas), { detalle: (x) => `${x.aciertos}/${x.respuestas}` })}` : ""}
+        <h2 class="subtitulo">Temas para reforzar</h2>${listaTemas(st.temasDebiles, m)}</div>
+    </div>`;
+  const form = $("#form-practica");
+  const els = form.elements;
+  for (const [k, v] of Object.entries(f)) if (els[k]) els[k].type === "checkbox" ? (els[k].checked = !!v) : (els[k].value = v);
+  form.addEventListener("change", () => {
+    const nuevo = { ...FILTROS_BASE };
+    for (const k of Object.keys(FILTROS_BASE)) if (els[k]) nuevo[k] = els[k].type === "checkbox" ? els[k].checked : els[k].value;
+    guardarPreferencia(K_FILTROS(m), nuevo);
+    pintarModulo();
   });
+}
+
+function listaTemas(temas, m) {
+  if (!temas.length) return `<p class="vacio">Cuando respondas preguntas, aquí salen los temas donde aciertas menos del 70 %.</p>`;
+  return `<div class="lista-temas">${temas.slice(0, 6).map((t) => `<div class="fila-tema"><div><b>${escapar(t.nombre)}</b><span class="sutil">${pct(t.pct)} · ${t.aciertos}/${t.respuestas}</span></div>
+    <button class="boton mv-presiona" data-accion="practicar-tema" data-tema="${escapar(t.nombre)}" data-modulo="${m}">Practicar</button></div>`).join("")}</div>`;
 }
 
 // ---------- Concursos ----------
 let filtrosConcurso = preferencia("concurso", { entidad: "ICBF", componente: "", cuantas: "20", tiempo: true, inmediata: false });
 function pintarConcursos() {
+  const el = $("#vista-concursos");
+  if (!asegurar(["cnsc"], el)) return;
+  const BANCO_CN = catalogo.banco("cnsc");
   const fc = filtrosConcurso;
   const pool = BANCO_CN.filter((p) => (!fc.entidad || p.entidad === fc.entidad || (fc.entidad !== "General" && p.entidad === "General")) && (!fc.componente || p.componente === fc.componente));
   const n = fc.cuantas === "todas" ? pool.length : Math.min(Number(fc.cuantas), pool.length);
-  const cuenta = (e) => BANCO_CN.filter((p) => p.entidad === e).length;
-  $("#vista-concursos").innerHTML = `
+  const cuantos = (e) => BANCO_CN.filter((p) => p.entidad === e).length;
+  el.innerHTML = `
     <div class="cabeza-vista"><h1>Concursos de la CNSC</h1></div>
     <p class="intro-texto">Preguntas originales tipo concurso de méritos para cargos de psicólogo: <b>funcionales</b> (lo que sabes hacer en el cargo: restablecimiento de derechos, valoración forense, peritaje, entrevista a víctimas) y <b>comportamentales</b> (juicio situacional: trabajo en equipo, atención al ciudadano, compromiso con lo público). El puntaje mínimo y el peso de cada prueba cambian en cada convocatoria: revísalos en el acuerdo de la tuya.</p>
     <div class="tarjeta">
       <form id="form-concurso" class="filtros" onsubmit="return false">
         <label class="campo"><span>Entidad</span><select name="entidad">
           <option value="">Todas (${BANCO_CN.length})</option>
-          ${ENTIDADES.map((e) => `<option value="${e}">${e === "General" ? "Solo generales" : e} (${cuenta(e)}${e !== "General" ? ` + ${cuenta("General")} generales` : ""})</option>`).join("")}</select></label>
+          ${ENTIDADES.map((e) => `<option value="${e}">${e === "General" ? "Solo generales" : e} (${cuantos(e)}${e !== "General" ? ` + ${cuantos("General")} generales` : ""})</option>`).join("")}</select></label>
         <label class="campo"><span>Prueba</span><select name="componente"><option value="">Funcional y comportamental</option><option value="funcional">Solo funcional</option><option value="comportamental">Solo comportamental</option></select></label>
         <label class="campo"><span>Cuántas</span><select name="cuantas"><option value="10">10</option><option value="20">20</option><option value="todas">Todas</option></select></label>
         <label class="casilla"><input type="checkbox" name="tiempo"> Con tiempo (2 minutos por pregunta)</label>
@@ -411,16 +565,17 @@ function pintarConcursos() {
 // ---------- intento en curso ----------
 // Vive en este dispositivo hasta que lo terminas; al terminar queda en el historial (y se sincroniza).
 let enCurso = preferencia("en-curso", null);
-if (enCurso && !INDICE.has(enCurso.preguntas?.[0])) enCurso = null;
+if (enCurso && !(Array.isArray(enCurso.preguntas) && enCurso.preguntas.length && enCurso.preguntas.every(conocido))) enCurso = null;
 if (enCurso?.desde) enCurso.desde = null; // el rato con la app cerrada no cuenta
 let reloj = null;
 const guardarEnCurso = () => guardarPreferencia("en-curso", enCurso || undefined);
 
-function empezar({ tipo, modo, titulo, ids, minutos = null, inmediata = false }) {
+// modo: "saberpro" (psicología), "generico" (los demás módulos), "cnsc" o "repaso". modulo: id del módulo, si es uno solo.
+function empezar({ tipo, modo, modulo = null, titulo, ids, minutos = null, inmediata = false }) {
   if (!ids.length) { toast("No hay preguntas con esos filtros."); return; }
   if (enCurso && !confirm(`Tienes «${enCurso.titulo}» sin terminar. ¿Lo descartas y empiezas otro?`)) { ir("examen"); return; }
   enCurso = {
-    id: nuevoId(), tipo, modo, titulo, preguntas: ids, respuestas: {}, marcadas: [], contadas: [],
+    id: nuevoId(), tipo, modo, ...(modulo ? { modulo } : {}), titulo, preguntas: ids, respuestas: {}, marcadas: [], contadas: [],
     inicio: Date.now(), usadoMs: 0, limiteMs: minutos ? minutos * 60e3 : null, inmediata, actual: 0, desde: Date.now(),
   };
   guardarEnCurso();
@@ -458,18 +613,52 @@ function tic() {
   } else el.textContent = duracion(usado);
 }
 
+// Texto compartido: en pantallas anchas va en una columna fija a la izquierda; en el celular, arriba y plegable.
+let textoPlegado = preferencia("texto-plegado", false);
+const pantallaAncha = () => matchMedia("(min-width: 1000px)").matches;
+function bloqueTexto(t, n, total, huecoActual) {
+  const abierto = !textoPlegado;
+  return `<aside class="columna-texto" aria-label="Texto ${n} de ${total}">
+    <button type="button" class="texto-plegar" data-accion="plegar-texto" aria-expanded="${abierto}" aria-controls="texto-contenido">
+      <span class="texto-cuenta">Texto ${n} de ${total}</span><b>${escapar(t.titulo || t.genero || "Texto")}</b><span class="flecha" aria-hidden="true">▾</span></button>
+    <div id="texto-contenido" class="texto-contenido"${abierto ? "" : " hidden"}>${htmlTexto(t, { huecoActual })}</div>
+  </aside>`;
+}
+
 function pintarExamen() {
   clearInterval(reloj);
   if (!enCurso) return;
-  reanudar();
+  const el = $("#vista-examen");
+  if (!asegurar(modulosDeIds(enCurso.preguntas), el)) return;
   const ex = enCurso;
   const i = Math.min(ex.actual, ex.preguntas.length - 1);
-  const p = INDICE.get(ex.preguntas[i]);
+  const p = obtener(ex.preguntas[i]);
+  if (!p) { enCurso = null; guardarEnCurso(); toast("No encontré las preguntas de ese intento."); ir("inicio"); return; }
+  reanudar();
   const r = ex.respuestas[p.id];
   const respondidas = Object.keys(ex.respuestas).length;
   const revelada = ex.inmediata && r !== undefined;
   const marcada = ex.marcadas.includes(p.id);
-  $("#vista-examen").innerHTML = `
+  const nOp = p.opciones.length;
+  const textosEx = [...new Set(ex.preguntas.map((id) => obtener(id)?.textoId).filter(Boolean))];
+  const t = p.textoId ? catalogo.texto(p.textoId) : null;
+  // Si sigues en el mismo texto, conserva hasta dónde lo habías leído.
+  const previo = $(".columna-texto");
+  const scrollTexto = previo && previo.dataset.texto === p.textoId ? { col: previo.scrollTop, cont: $("#texto-contenido")?.scrollTop || 0 } : null;
+  const articulo = `
+    <article class="tarjeta pregunta">
+      <div class="etiquetas-pregunta">${etiquetaPregunta(p, { completa: ex.inmediata, conModulo: ex.modo === "repaso" })}</div>
+      ${materialPregunta(p)}
+      <p class="enunciado">${escapar(p.enunciado)}</p>
+      ${revelada ? revision(p, r) : `<ol class="opciones${opcionesCompactas(p) ? " compactas" : ""}">${p.opciones.map((o, k) => `<li><button type="button" class="opcion" data-opcion="${k}" aria-pressed="${r === k}"><span class="letra">${LETRAS[k]}</span><span>${escapar(o)}</span></button></li>`).join("")}</ol>`}
+      ${revelada ? `<p class="veredicto ${r === p.correcta ? "bien" : "riesgo"}">${r === p.correcta ? "¡Bien!" : `Marcaste ${LETRAS[r]}. La respuesta es ${LETRAS[p.correcta]}.`}</p>` : ""}
+    </article>
+    <div class="examen-pie">
+      <button class="boton" data-accion="anterior" ${i === 0 ? "disabled" : ""}>← Anterior</button>
+      <button class="boton ${marcada ? "activo" : ""}" data-accion="marcar" aria-pressed="${marcada}">${marcada ? "★ Marcada" : "☆ Marcar para repasar"}</button>
+      ${i < ex.preguntas.length - 1 ? `<button class="boton primario" data-accion="siguiente">Siguiente →</button>` : `<button class="boton primario" data-accion="terminar">Terminar</button>`}
+    </div>`;
+  el.innerHTML = `
     <div class="examen-cabeza">
       <div class="examen-titulo"><b>${escapar(ex.titulo)}</b><span>${i + 1} de ${ex.preguntas.length} · ${respondidas} respondidas</span></div>
       <span id="reloj" class="reloj" title="${ex.limiteMs ? "Tiempo que queda" : "Tiempo usado"}"></span>
@@ -477,36 +666,38 @@ function pintarExamen() {
       <button class="boton primario" data-accion="terminar">Terminar</button>
     </div>
     <div class="progreso-examen"><i style="width:${(respondidas / ex.preguntas.length) * 100}%"></i></div>
-    <article class="tarjeta pregunta">
-      <div class="etiquetas-pregunta">${etiquetaPregunta(p, { completa: ex.inmediata })}</div>
-      <div class="caso">${escapar(p.caso)}</div>
-      <p class="enunciado">${escapar(p.enunciado)}</p>
-      ${revelada ? revision(p, r) : `<ol class="opciones">${p.opciones.map((o, k) => `<li><button type="button" class="opcion" data-opcion="${k}" aria-pressed="${r === k}"><span class="letra">${LETRAS[k]}</span><span>${escapar(o)}</span></button></li>`).join("")}</ol>`}
-      ${revelada ? `<p class="veredicto ${r === p.correcta ? "bien" : "riesgo"}">${r === p.correcta ? "¡Bien!" : `Marcaste ${LETRAS[r]}. La respuesta es ${LETRAS[p.correcta]}.`}</p>` : ""}
-    </article>
-    <div class="examen-pie">
-      <button class="boton" data-accion="anterior" ${i === 0 ? "disabled" : ""}>← Anterior</button>
-      <button class="boton ${marcada ? "activo" : ""}" data-accion="marcar" aria-pressed="${marcada}">${marcada ? "★ Marcada" : "☆ Marcar para repasar"}</button>
-      ${i < ex.preguntas.length - 1 ? `<button class="boton primario" data-accion="siguiente">Siguiente →</button>` : `<button class="boton primario" data-accion="terminar">Terminar</button>`}
-    </div>
+    ${t ? `<div class="examen-cuerpo con-texto">${bloqueTexto(t, textosEx.indexOf(p.textoId) + 1, textosEx.length, huecoDe(p.enunciado))}<div class="columna-pregunta">${articulo}</div></div>`
+      : `<div class="examen-cuerpo">${articulo}</div>`}
     <div class="mapa" aria-label="Ir a la pregunta">${ex.preguntas.map((id, k) => {
       const rr = ex.respuestas[id];
-      const est = rr === undefined ? "" : ex.inmediata ? (rr === INDICE.get(id).correcta ? "bien" : "mal") : "hecha";
-      return `<button type="button" data-ir-pregunta="${k}" class="${est} ${k === i ? "actual" : ""} ${ex.marcadas.includes(id) ? "marcada" : ""}">${k + 1}</button>`;
+      const est = rr === undefined ? "" : ex.inmediata ? (rr === obtener(id)?.correcta ? "bien" : "mal") : "hecha";
+      return `<button type="button" data-ir-pregunta="${k}" class="${est} ${k === i ? "actual" : ""} ${ex.marcadas.includes(id) ? "marcada" : ""}" aria-label="Pregunta ${k + 1}${rr === undefined ? "" : ", respondida"}">${k + 1}</button>`;
     }).join("")}</div>
-    <p class="ayuda atajos">Atajos: <kbd>A</kbd>–<kbd>D</kbd> o <kbd>1</kbd>–<kbd>4</kbd> responder · <kbd>←</kbd> <kbd>→</kbd> moverte · <kbd>M</kbd> marcar</p>`;
+    <p class="ayuda atajos">Atajos: <kbd>A</kbd>–<kbd>${LETRAS[nOp - 1]}</kbd> o <kbd>1</kbd>–<kbd>${nOp}</kbd> responder · <kbd>←</kbd> <kbd>→</kbd> moverte · <kbd>M</kbd> marcar</p>`;
+  const col = $(".columna-texto");
+  if (col && t) {
+    col.dataset.texto = p.textoId;
+    const cont = $("#texto-contenido");
+    if (scrollTexto) { col.scrollTop = scrollTexto.col; cont.scrollTop = scrollTexto.cont; }
+    // El hueco que te preguntan queda a la vista dentro del texto (sin mover la página).
+    const hueco = $(".hueco.actual", col);
+    const caja = pantallaAncha() ? col : cont;
+    if (hueco && !cont.hidden) caja.scrollTop += hueco.getBoundingClientRect().top - caja.getBoundingClientRect().top - caja.clientHeight / 2;
+  }
   tic();
   reloj = setInterval(tic, 1000);
 }
 
 function responder(k) {
   const ex = enCurso;
-  const p = INDICE.get(ex.preguntas[ex.actual]);
+  const p = obtener(ex.preguntas[ex.actual]);
+  if (!p || k >= p.opciones.length) return;
   if (ex.inmediata && ex.respuestas[p.id] !== undefined) return; // ya revelada
   ex.respuestas[p.id] = k;
   if (ex.inmediata) {
-    // En práctica la respuesta cuenta de una vez, aunque no termines.
-    datos.progreso[p.id] = registrarRespuesta(datos.progreso[p.id], k === p.correcta);
+    // En práctica la respuesta cuenta de una vez, aunque no termines. El progreso va con el id base (plantilla).
+    const base = idBase(p.id);
+    datos.progreso[base] = registrarRespuesta(datos.progreso[base], k === p.correcta);
     ex.contadas.push(p.id);
     guardar();
   }
@@ -536,18 +727,20 @@ function terminar({ preguntar = false } = {}) {
   const hoy = hoyISO();
   const contadas = new Set(ex.contadas);
   for (const id of ex.preguntas) {
-    const p = INDICE.get(id);
+    const p = obtener(id);
     if (!p) continue;
+    const base = idBase(id);
     const r = ex.respuestas[id];
-    if (!contadas.has(id) && r !== undefined) datos.progreso[id] = registrarRespuesta(datos.progreso[id], r === p.correcta, hoy);
-    if (!contadas.has(id) && r === undefined && ex.tipo === "simulacro") datos.progreso[id] = registrarRespuesta(datos.progreso[id], false, hoy);
-    if (ex.marcadas.includes(id)) datos.progreso[id] = { ...(datos.progreso[id] || { caja: 0, vistos: 0, aciertos: 0, fallos: 0 }), marcada: true, proxima: datos.progreso[id]?.proxima || hoy };
+    if (!contadas.has(id) && r !== undefined) datos.progreso[base] = registrarRespuesta(datos.progreso[base], r === p.correcta, hoy);
+    if (!contadas.has(id) && r === undefined && ex.tipo === "simulacro") datos.progreso[base] = registrarRespuesta(datos.progreso[base], false, hoy);
+    if (ex.marcadas.includes(id)) datos.progreso[base] = { ...(datos.progreso[base] || { caja: 0, vistos: 0, aciertos: 0, fallos: 0 }), marcada: true, proxima: datos.progreso[base]?.proxima || hoy };
   }
-  const nota = calificar(ex, INDICE);
+  const nota = calificar(ex, catalogo);
   const intento = {
-    id: ex.id, tipo: ex.tipo, modo: ex.modo, titulo: ex.titulo, preguntas: ex.preguntas, respuestas: ex.respuestas,
+    id: ex.id, tipo: ex.tipo, modo: ex.modo, ...(ex.modulo ? { modulo: ex.modulo } : {}), titulo: ex.titulo, preguntas: ex.preguntas, respuestas: ex.respuestas,
     marcadas: ex.marcadas, inicio: ex.inicio, fin: Date.now(), segundos: Math.round(ex.usadoMs / 1000),
     limiteMin: ex.limiteMs ? Math.round(ex.limiteMs / 60e3) : null, inmediata: ex.inmediata, aciertos: nota.aciertos, total: nota.total,
+    ...(nota.puntaje && nota.total >= 10 ? { puntaje: nota.puntaje.valor } : {}),
   };
   datos.intentos.push(intento);
   enCurso = null;
@@ -558,9 +751,13 @@ function terminar({ preguntar = false } = {}) {
 
 document.addEventListener("keydown", (e) => {
   if (vistaActual !== "examen" || !enCurso || e.ctrlKey || e.metaKey || e.altKey || document.querySelector("dialog[open]")) return;
-  if (e.target.closest("input, select, textarea")) return;
+  if (e.target.closest?.("input, select, textarea")) return;
   const k = e.key.toLowerCase();
-  const n = "abcd".indexOf(k) >= 0 ? "abcd".indexOf(k) : "1234".indexOf(k);
+  const p = obtener(enCurso.preguntas[enCurso.actual]);
+  const nOp = p?.opciones.length || 4;
+  const letra = "abcdefgh".slice(0, nOp).indexOf(k);
+  const num = "12345678".slice(0, nOp).indexOf(k);
+  const n = k.length === 1 ? (letra >= 0 ? letra : num) : -1;
   if (n >= 0) { responder(n); e.preventDefault(); }
   else if (e.key === "ArrowRight") mover(1);
   else if (e.key === "ArrowLeft") mover(-1);
@@ -580,42 +777,63 @@ function pintarResultado() {
   const it = datos.intentos.find((x) => x.id === parametro);
   const el = $("#vista-resultado");
   if (!it) { el.innerHTML = `<p class="vacio">No encontré ese intento (quizá aún no llega de tu otro dispositivo).</p><a class="boton mv-presiona" href="#progreso">Ver el historial</a>`; return; }
-  const nota = calificar(it, INDICE);
+  if (!asegurar(modulosDeIds(it.preguntas), el)) return;
+  const nota = calificar(it, catalogo);
   const meta = datos.ajustes.meta / 100;
-  const esSP = it.modo !== "cnsc";
+  const mod = moduloDeIntento(it) || nota.modulo;
+  const cfg = MODULOS[mod];
   const filas = nota.filas.filter((f) => filtroResultado === "todas" || (filtroResultado === "errores" ? !f.acierto : it.marcadas?.includes(f.id)));
   const errores = nota.filas.filter((f) => !f.acierto).map((f) => f.id);
+  const volver = it.modo === "repaso" ? ["repaso", "Repaso"] : mod === "cnsc" ? ["concursos", "Concursos"] : cfg ? [`/modulo/${mod}`, cfg.nombre] : ["inicio", "Inicio"];
+  const det = (x) => `${x.aciertos}/${x.total}`;
+  const bloques = [];
+  if (mod === "cnsc") {
+    bloques.push(`<div class="tarjeta"><h2 class="subtitulo">Por entidad</h2>${barras(nota.porEntidad)}</div>`, `<div class="tarjeta"><h2 class="subtitulo">Por prueba</h2>${barras(nota.porComponente)}</div>`);
+  } else {
+    const izq = [];
+    const der = [];
+    if (nota.porModulo.length) izq.push(`<h2 class="subtitulo">Por módulo</h2>${barras(nota.porModulo, { detalle: det })}`);
+    izq.push(`<h2 class="subtitulo">Por ${cfg?.etiquetaAfirmacion === "Parte" ? "parte" : "afirmación"}</h2>${barras(nota.porAfirmacion, { detalle: det })}`);
+    if (nota.porEvidencia.length) izq.push(`<h2 class="subtitulo">Por evidencia</h2>${barras(nota.porEvidencia, { detalle: det })}`);
+    if (nota.porCategoria.length) der.push(`<h2 class="subtitulo">Por ${escapar((cfg?.etiquetaCategoria || "categoría").toLowerCase())}</h2>${barras(nota.porCategoria, { detalle: det })}`);
+    if (nota.porContexto.length) der.push(`<h2 class="subtitulo">Por contexto</h2>${barras(nota.porContexto, { detalle: det })}`);
+    der.push(`<h2 class="subtitulo">Por tema <span class="sutil">(los más flojos primero)</span></h2>${barras(nota.porTema.slice(0, 8), { detalle: det })}`);
+    bloques.push(`<div class="tarjeta">${izq.join("")}</div>`, `<div class="tarjeta">${der.join("")}</div>`);
+  }
+  const puntaje = nota.puntaje && nota.total >= 10 ? nota.puntaje : null;
   el.innerHTML = `
-    <a class="enlace volver" href="#${it.modo === "repaso" ? "repaso" : esSP ? "saberpro" : "concursos"}">← ${it.modo === "repaso" ? "Repaso" : esSP ? "Saber Pro" : "Concursos"}</a>
+    <a class="enlace volver" href="#${volver[0]}">← ${escapar(volver[1])}</a>
     <div class="tarjeta destacada resultado">
       <div class="decorado" aria-hidden="true"></div>
       <span class="etiqueta-destacada">${escapar(it.titulo)} · ${fechaHora(it.fin)}</span>
-      <div class="resultado-cifra"><span class="destacada-cifra">${cuenta(nota.aciertos)}<small>/${nota.total}</small></span><span class="resultado-pct">${pctCuenta(nota.pct)}</span></div>
+      <div class="resultado-cifra"><span class="destacada-cifra">${cuenta(nota.aciertos)}<small>/${nota.total}</small></span><span class="resultado-pct">${pctCuenta(nota.pct)}</span>
+        ${puntaje ? `<span class="puntaje-aprox"><b>≈ ${cuenta(puntaje.valor)}</b><small>/300</small>${avisoPuntaje}</span>` : ""}</div>
       <p>${nota.pct >= meta ? "Pasaste tu meta" : `Tu meta es ${datos.ajustes.meta} %`} · ${duracion(it.segundos)}${it.limiteMin ? ` de ${it.limiteMin} min` : ""}${nota.sinResponder ? ` · ${plural(nota.sinResponder, "sin responder", "sin responder")}` : ""}</p>
+      ${puntaje ? `<details class="como-puntaje"><summary>¿Cómo se calcula el puntaje aproximado?</summary><p>${escapar(PUNTAJE.explicacion)}</p></details>` : ""}
       <div class="botones-fila">
         ${errores.length ? `<button class="boton mv-presiona primario" data-accion="repetir-errores" data-ids="${escapar(errores.join(","))}">Practicar los ${plural(errores.length, "error", "errores")} ahora</button>` : ""}
         <a class="boton mv-presiona" href="#repaso">Ir a Repaso</a>
       </div>
     </div>
-    <div class="dos-columnas">
-      ${esSP ? `<div class="tarjeta"><h2 class="subtitulo">Por afirmación</h2>${barras(nota.porAfirmacion)}<h2 class="subtitulo">Por evidencia</h2>${barras(nota.porEvidencia)}</div>
-        <div class="tarjeta"><h2 class="subtitulo">Por contexto</h2>${barras(nota.porContexto)}</div>`
-      : `<div class="tarjeta"><h2 class="subtitulo">Por entidad</h2>${barras(nota.porEntidad)}</div>
-        <div class="tarjeta"><h2 class="subtitulo">Por prueba</h2>${barras(nota.porComponente)}</div>`}
-    </div>
+    <div class="dos-columnas">${bloques.join("")}</div>
     <div class="cabeza-vista"><h2>Revisión</h2><div class="espaciador"></div>
       <div class="segmentado" id="filtro-resultado">
         <button type="button" data-filtro="errores" aria-pressed="${filtroResultado === "errores"}">Errores (${errores.length})</button>
         <button type="button" data-filtro="marcadas" aria-pressed="${filtroResultado === "marcadas"}">Marcadas (${it.marcadas?.length || 0})</button>
         <button type="button" data-filtro="todas" aria-pressed="${filtroResultado === "todas"}">Todas</button>
       </div></div>
-    ${filas.length ? filas.map((f) => `
-      <article class="tarjeta pregunta revisada mv-aparece ${f.acierto ? "acierto" : "fallo"}">
-        <div class="etiquetas-pregunta"><span class="num">${it.preguntas.indexOf(f.id) + 1}</span>${etiquetaPregunta(f.p)}<span class="estado">${f.acierto ? "✓ Bien" : f.respondida ? `✗ Marcaste ${LETRAS[f.respuesta]}` : "Sin responder"}</span></div>
-        <details class="caso-plegable"><summary>Caso</summary><div class="caso">${escapar(f.p.caso)}</div></details>
+    ${filas.length ? filas.map((f) => {
+      const t = f.p.textoId ? catalogo.texto(f.p.textoId) : null;
+      return `
+      <article class="tarjeta pregunta revisada mv-aparece ${f.acierto ? "acierto" : "fallo"}" data-id="${escapar(f.id)}">
+        <div class="etiquetas-pregunta"><span class="num">${it.preguntas.indexOf(f.id) + 1}</span>${etiquetaPregunta(f.p, { conModulo: !nota.modulo })}<span class="estado">${f.acierto ? "✓ Bien" : f.respondida ? `✗ Marcaste ${LETRAS[f.respuesta]}` : "Sin responder"}</span></div>
+        ${t ? `<details class="caso-plegable texto-revision"><summary>Texto: ${escapar(t.titulo || t.genero || "")}</summary><div class="texto-contenido">${htmlTexto(t, { huecoActual: huecoDe(f.p.enunciado) })}</div></details>` : ""}
+        ${f.p.caso ? `<details class="caso-plegable"><summary>Caso</summary><div class="caso">${escapar(f.p.caso)}</div></details>` : ""}
+        ${f.p.tabla ? htmlTabla(f.p.tabla) : ""}${f.p.grafico ? htmlGrafico(f.p.grafico) : ""}
         <p class="enunciado">${escapar(f.p.enunciado)}</p>
         ${revision(f.p, f.respuesta)}
-      </article>`).join("") : `<p class="vacio">${filtroResultado === "errores" ? "Sin errores. ¡Muy bien!" : "Nada que mostrar aquí."}</p>`}`;
+      </article>`;
+    }).join("") : `<p class="vacio">${filtroResultado === "errores" ? "Sin errores. ¡Muy bien!" : "Nada que mostrar aquí."}</p>`}`;
   $("#filtro-resultado").addEventListener("click", (e) => {
     const b = e.target.closest("[data-filtro]");
     if (b) { filtroResultado = b.dataset.filtro; pintarResultado(); }
@@ -623,23 +841,28 @@ function pintarResultado() {
 }
 
 // ---------- repaso ----------
+let filtroRepaso = preferencia("filtro-repaso", "");
 function pintarRepaso() {
+  const el = $("#vista-repaso");
   const hoy = hoyISO();
-  const pend = pendientesDeRepaso(datos.progreso, hoy, INDICE);
-  const todos = enRepaso(datos.progreso, INDICE);
-  const porTema = {};
-  for (const id of todos) {
-    const p = INDICE.get(id);
-    (porTema[p.tema] ??= []).push(id);
-  }
-  const temas = Object.entries(porTema).sort((a, b) => b[1].length - a[1].length);
-  const marcadas = Object.entries(datos.progreso).filter(([id, e]) => e.marcada && INDICE.has(id)).map(([id]) => id);
-  $("#vista-repaso").innerHTML = `
+  const todosIds = enRepaso(datos.progreso, INDICE_CONOCIDOS);
+  const modulosRepaso = [...new Set(todosIds.map(moduloDeId))].sort((a, b) => (ORDEN_MODULOS.indexOf(a) + 1 || 99) - (ORDEN_MODULOS.indexOf(b) + 1 || 99));
+  if (filtroRepaso && !modulosRepaso.includes(filtroRepaso)) filtroRepaso = "";
+  const delFiltro = (id) => !filtroRepaso || moduloDeId(id) === filtroRepaso;
+  const todos = todosIds.filter(delFiltro);
+  const pend = pendientes().filter(delFiltro);
+  const marcadas = Object.entries(datos.progreso).filter(([id, e]) => e.marcada && conocido(id) && delFiltro(id)).map(([id]) => id);
+  const pendTodos = pendientes();
+  const chips = modulosRepaso.length > 1 ? `<div class="chips" id="chips-repaso" role="group" aria-label="Filtrar por módulo">
+    <button type="button" class="chip mv-presiona" data-filtro-repaso="" aria-pressed="${!filtroRepaso}">Todos (${pendTodos.length})</button>
+    ${modulosRepaso.map((m) => `<button type="button" class="chip mv-presiona" data-filtro-repaso="${m}" aria-pressed="${filtroRepaso === m}">${escapar(corto(m))} (${pendTodos.filter((id) => moduloDeId(id) === m).length})</button>`).join("")}</div>` : "";
+  const cabeza = `
     <div class="cabeza-vista"><h1>Repaso</h1></div>
-    <p class="intro-texto">Cada pregunta que fallas vuelve a aparecer: hoy, luego en 1, 3, 7, 16 y 35 días si la sigues acertando. Si la fallas otra vez, vuelve al principio. Las que marcas con ★ también entran.</p>
+    <p class="intro-texto">Cada pregunta que fallas vuelve a aparecer: hoy, luego en 1, 3, 7, 16 y 35 días si la sigues acertando. Si la fallas otra vez, vuelve al principio. Las que marcas con ★ también entran. En Razonamiento cuantitativo vuelve la misma plantilla con números nuevos.</p>
+    ${chips}
     <div class="tarjeta destacada">
       <div class="decorado" aria-hidden="true"></div>
-      <span class="etiqueta-destacada">Para hoy</span>
+      <span class="etiqueta-destacada">Para hoy${filtroRepaso ? ` · ${escapar(nombreModulo(filtroRepaso))}` : ""}</span>
       <span class="destacada-cifra">${cuenta(pend.length)}</span>
       <p>${pend.length ? `${plural(pend.length, "pregunta te toca", "preguntas te tocan")} hoy.` : todos.length ? "Hoy no te toca nada. Vuelve mañana o practica algo nuevo." : "Aún no tienes preguntas falladas. Haz un simulacro para empezar."}</p>
       <div class="botones-fila">
@@ -647,18 +870,37 @@ function pintarRepaso() {
         ${todos.length ? `<button class="boton mv-presiona" data-accion="repasar-todo">Repasar todo lo fallado (${todos.length})</button>` : ""}
         ${marcadas.length ? `<button class="boton mv-presiona" data-accion="repasar-marcadas">Solo las marcadas (${marcadas.length})</button>` : ""}
       </div>
-    </div>
-    ${temas.length ? `<h2 class="subtitulo">Por tema</h2><div class="lista-temas">${temas.map(([t, ids]) => {
+    </div>`;
+  if (!todos.length) { el.innerHTML = cabeza; return; }
+  const necesarios = modulosDeIds(todos);
+  if (!todosCargados(necesarios)) {
+    el.innerHTML = cabeza + `<p class="vacio cargando" role="status">Cargando tus preguntas por tema…</p>`;
+    cargarVarios(necesarios).then(() => { if (vistaActual === "repaso") pintarRepaso(); }).catch(() => {});
+    return;
+  }
+  const porTema = {};
+  for (const id of todos) {
+    const p = obtener(id);
+    if (!p) continue;
+    const clave = `${moduloDeId(id)}|${p.tema}`;
+    (porTema[clave] ??= []).push(id);
+  }
+  const temas = Object.entries(porTema).sort((a, b) => b[1].length - a[1].length);
+  el.innerHTML = cabeza + `
+    <h2 class="subtitulo">Por tema</h2><div class="lista-temas">${temas.map(([clave, ids]) => {
+      const [m, t] = clave.split("|");
       const vence = ids.filter((id) => pend.includes(id)).length;
-      return `<div class="fila-tema"><div><b>${escapar(t)}</b><span class="sutil">${plural(ids.length, "pregunta", "preguntas")}${vence ? ` · ${vence} para hoy` : ""}</span></div>
+      return `<div class="fila-tema"><div><b>${escapar(t)}</b><span class="sutil">${escapar(corto(m))} · ${plural(ids.length, "pregunta", "preguntas")}${vence ? ` · ${vence} para hoy` : ""}</span></div>
         <button class="boton mv-presiona" data-accion="practicar-ids" data-ids="${escapar(ids.join(","))}" data-titulo="${escapar(t)}">Practicar</button></div>`;
     }).join("")}</div>
     <h2 class="subtitulo">Próximas</h2>
     <div class="lista-temas">${todos.map((id) => ({ id, e: datos.progreso[id] })).sort((a, b) => String(a.e.proxima).localeCompare(String(b.e.proxima))).slice(0, 30).map(({ id, e }) => {
-      const p = INDICE.get(id);
-      return `<div class="fila-tema mv-aparece"><div><b>${escapar(p.tema)}</b><span class="sutil">${escapar(p.enunciado.slice(0, 110))}${p.enunciado.length > 110 ? "…" : ""}</span></div>
+      const p = obtener(id);
+      if (!p) return "";
+      const texto = esPlantilla(p) ? "Pregunta con números que cambian cada vez" : p.enunciado;
+      return `<div class="fila-tema mv-aparece"><div><b>${escapar(p.tema)}</b><span class="sutil">${escapar(corto(moduloDeId(id)))} · ${escapar(texto.slice(0, 110))}${texto.length > 110 ? "…" : ""}</span></div>
         <span class="caja" title="Caja ${e.caja + 1} de ${INTERVALOS.length}">${!e.proxima || e.proxima <= hoy ? "hoy" : fechaCorta(e.proxima)}${e.marcada ? " ★" : ""}</span></div>`;
-    }).join("")}</div>` : ""}`;
+    }).join("")}</div>`;
 }
 
 // ---------- normas ----------
@@ -680,6 +922,8 @@ function pintarNormas() {
     el.dataset.armado = "1";
     $("#buscar-normas").addEventListener("input", (e) => { filtroNormas.texto = e.target.value; pintarResultadosNormas(); });
   }
+  // Las preguntas relacionadas con cada norma salen del banco de psicología y de concursos: se cargan sin bloquear.
+  if (!todosCargados(["app", "cnsc"])) cargarVarios(["app", "cnsc"]).then(() => { if (vistaActual === "normas") pintarResultadosNormas(); }).catch(() => {});
   $("#buscar-normas").value = fn.texto;
   $("#chips-normas").innerHTML = `<button type="button" class="chip mv-presiona" data-filtro-norma="" aria-pressed="${!fn.norma && !fn.favoritas}">Todas</button>
     ${NORMAS.map((n) => `<button type="button" class="chip mv-presiona" data-filtro-norma="${n.id}" aria-pressed="${fn.norma === n.id}">${escapar(n.nombre)}</button>`).join("")}
@@ -689,9 +933,10 @@ function pintarNormas() {
   pintarResultadosNormas();
 }
 
+const preguntasDeNorma = (id) => [...catalogo.banco("app"), ...catalogo.banco("cnsc")].filter((p) => p.normas?.includes(id));
 function tarjetaFicha(f) {
   const fav = datos.favoritas.includes(f.id);
-  const rel = BANCO.filter((p) => p.normas?.includes(f.normaId)).length;
+  const rel = preguntasDeNorma(f.normaId).length;
   return `<article class="tarjeta ficha mv-aparece">
     <div class="ficha-cabeza"><p class="ficha-ref">${escapar(f.norma)} · ${escapar(f.ref)}</p>
       <button type="button" class="boton mv-presiona boton-icono fantasma estrella" data-favorita="${escapar(f.id)}" aria-pressed="${fav}" title="${fav ? "Quitar de guardadas" : "Guardar"}">${fav ? "★" : "☆"}</button></div>
@@ -718,32 +963,70 @@ function pintarResultadosNormas() {
 }
 
 // ---------- progreso ----------
+let pestanaProgreso = preferencia("progreso-pestana", "");
 function pintarProgreso() {
-  const st = estadisticas(datos.progreso, BANCO_SP);
-  const stc = estadisticas(datos.progreso, BANCO_CN);
-  const sims = datos.intentos.filter((i) => i.tipo === "simulacro" && i.modo === "saberpro" && i.total >= 20);
+  const el = $("#vista-progreso");
+  const est = estimaciones();
+  const global = puntajeGlobal(est);
+  const opciones = ["", ...ACTIVOS, "cnsc"];
+  if (!opciones.includes(pestanaProgreso)) pestanaProgreso = "";
+  const sel = pestanaProgreso;
   const historial = [...datos.intentos].reverse();
-  $("#vista-progreso").innerHTML = `
-    <div class="cabeza-vista"><h1>Progreso</h1></div>
+  const chips = `<div class="chips" id="chips-progreso" role="group" aria-label="Ver el progreso de">
+    ${opciones.map((m) => `<button type="button" class="chip mv-presiona" data-pestana-progreso="${m}" aria-pressed="${sel === m}">${m ? escapar(corto(m)) : "Resumen"}</button>`).join("")}</div>`;
+  const cabeza = `<div class="cabeza-vista"><h1>Progreso</h1></div>${chips}`;
+  let cuerpo = "";
+  if (!sel) {
+    const filas = [...ACTIVOS, "cnsc"].map((m) => {
+      const r = resumenModulo(datos.progreso, m);
+      const sims = datos.intentos.filter((i) => i.tipo === "simulacro" && moduloDeIntento(i) === m).length;
+      return `<button class="fila-historial fila-modulo mv-aparece" data-pestana-progreso="${m}"><b>${escapar(nombreModulo(m))}</b>
+        <span>${r.vistas} vistas · ${pct(r.pct)}</span><span>${plural(sims, "simulacro", "simulacros")}</span><span class="modulo-puntaje-celda">${est[m] ? `≈ ${est[m].valor}` : "–"}</span></button>`;
+    }).join("");
+    cuerpo = `
+    <div class="tarjeta destacada">
+      <div class="decorado" aria-hidden="true"></div>
+      <span class="etiqueta-destacada">Puntaje global aproximado</span>
+      <span class="destacada-cifra">${global.valor === null ? "–" : `≈ ${cuenta(global.valor)}`}<small>/300</small></span>
+      <p>${global.con.length ? `Promedio de los módulos genéricos con datos: ${escapar(global.con.map((m) => MODULOS[m].nombre).join(", "))}.` : "Aún no hay datos de los módulos genéricos."}
+        ${global.faltan.length ? `Faltan: ${escapar(global.faltan.map((m) => MODULOS[m].activo === false ? `${MODULOS[m].nombre} (aún no cuenta: no está en la app)` : MODULOS[m].nombre).join(", "))}.` : ""}</p>
+      <p class="sutil">${escapar(PUNTAJE.aviso)}. Cada módulo usa el promedio de tus últimos 3 simulacros o, si no tienes, tus respuestas de práctica. ${escapar(PUNTAJE.explicacion)}</p>
+    </div>
+    <div class="tarjeta"><h2 class="subtitulo">Por módulo</h2><div class="tabla-historial">${filas}</div></div>`;
+  } else if (sel === "cnsc") {
+    if (!asegurar(["cnsc"], el)) return;
+    const stc = estadisticas(datos.progreso, catalogo.banco("cnsc"));
+    cuerpo = `<div class="dos-columnas">
+      <div class="tarjeta"><h2 class="subtitulo">Concursos por entidad</h2>${barras(stc.porEntidad, { detalle: (x) => `${x.aciertos}/${x.respuestas}` })}</div>
+      <div class="tarjeta"><h2 class="subtitulo">Temas para reforzar</h2>${listaTemas(stc.temasDebiles, "cnsc")}</div></div>`;
+  } else {
+    if (!asegurar([sel], el)) return;
+    const cfg = MODULOS[sel];
+    const st = estadisticas(datos.progreso, catalogo.banco(sel), { modulo: sel });
+    const sims = datos.intentos.filter((i) => i.tipo === "simulacro" && moduloDeIntento(i) === sel && i.total >= 10);
+    const det = { detalle: (x) => `${x.aciertos}/${x.respuestas}` };
+    cuerpo = `
     <div class="cifras">
-      <div class="cifra"><span class="cifra-valor">${pctCuenta(st.pct)}</span><span class="cifra-nombre">aciertos Saber Pro</span></div>
-      <div class="cifra"><span class="cifra-valor">${pctCuenta(stc.pct)}</span><span class="cifra-nombre">aciertos concursos</span></div>
-      <div class="cifra"><span class="cifra-valor">${cuenta(st.dominadas + stc.dominadas)}</span><span class="cifra-nombre">dominadas (3+ aciertos seguidos)</span></div>
-      <div class="cifra"><span class="cifra-valor">${cuenta(datos.intentos.length)}</span><span class="cifra-nombre">intentos</span></div>
+      <div class="cifra"><span class="cifra-valor">${pctCuenta(st.pct)}</span><span class="cifra-nombre">de aciertos</span></div>
+      <div class="cifra"><span class="cifra-valor">${cuenta(st.vistas)}<small>/${st.banco}</small></span><span class="cifra-nombre">vistas</span></div>
+      <div class="cifra"><span class="cifra-valor">${est[sel] ? `≈ ${cuenta(est[sel].valor)}` : "–"}</span><span class="cifra-nombre">puntaje aproximado</span></div>
+      <div class="cifra"><span class="cifra-valor">${cuenta(st.dominadas)}</span><span class="cifra-nombre">dominadas (3+ aciertos seguidos)</span></div>
     </div>
-    ${sims.length >= 2 ? `<div class="tarjeta"><h2 class="subtitulo">Tus simulacros</h2>${grafica(sims)}</div>` : ""}
+    ${sims.length >= 2 ? `<div class="tarjeta"><h2 class="subtitulo">Tus simulacros de ${escapar(cfg.nombre)}</h2>${grafica(sims)}</div>` : ""}
     <div class="dos-columnas">
-      <div class="tarjeta"><h2 class="subtitulo">Saber Pro por afirmación</h2>${barras(st.porAfirmacion, { detalle: (x) => `${x.aciertos}/${x.respuestas}` })}
-        <h2 class="subtitulo">Por evidencia</h2>${barras(st.porEvidencia, { detalle: (x) => `${x.aciertos}/${x.respuestas}` })}</div>
-      <div class="tarjeta"><h2 class="subtitulo">Por contexto</h2>${barras(st.porContexto, { detalle: (x) => `${x.aciertos}/${x.respuestas}` })}
-        <h2 class="subtitulo">Concursos por entidad</h2>${barras(stc.porEntidad, { detalle: (x) => `${x.aciertos}/${x.respuestas}` })}</div>
+      <div class="tarjeta"><h2 class="subtitulo">Por ${cfg.etiquetaAfirmacion === "Parte" ? "parte" : "afirmación"}</h2>${barras(st.porAfirmacion, det)}
+        ${st.porEvidencia.some((x) => x.respuestas) ? `<h2 class="subtitulo">Por evidencia</h2>${barras(st.porEvidencia.filter((x) => x.respuestas), det)}` : ""}</div>
+      <div class="tarjeta">${cfg.categorias ? `<h2 class="subtitulo">Por ${escapar(cfg.etiquetaCategoria.toLowerCase())}</h2>${barras(st.porCategoria.filter((x) => x.respuestas), det)}` : ""}
+        ${st.porContexto.some((x) => x.respuestas) ? `<h2 class="subtitulo">Por contexto</h2>${barras(st.porContexto.filter((x) => x.respuestas), det)}` : ""}
+        <h2 class="subtitulo">Temas para reforzar</h2>${listaTemas(st.temasDebiles, sel)}</div>
     </div>
-    <div class="tarjeta"><h2 class="subtitulo">Temas para reforzar</h2>
-      ${[...st.temasDebiles, ...stc.temasDebiles].length ? `<div class="lista-temas">${[...st.temasDebiles, ...stc.temasDebiles].sort((a, b) => a.pct - b.pct).slice(0, 8).map((t) => `<div class="fila-tema"><div><b>${escapar(t.nombre)}</b><span class="sutil">${pct(t.pct)} · ${t.aciertos}/${t.respuestas}</span></div>
-        <button class="boton mv-presiona" data-accion="practicar-tema" data-tema="${escapar(t.nombre)}">Practicar</button></div>`).join("")}</div>` : `<p class="vacio">Cuando respondas preguntas, aquí salen los temas donde aciertas menos del 70 %.</p>`}</div>
+    <div class="botones-fila"><a class="boton mv-presiona" href="#/modulo/${sel}">Ir a ${escapar(cfg.nombre)}</a></div>`;
+  }
+  const lista = sel ? historial.filter((i) => (sel === "cnsc" ? i.modo === "cnsc" : moduloDeIntento(i) === sel)) : historial;
+  el.innerHTML = cabeza + cuerpo + `
     <div class="tarjeta"><h2 class="subtitulo">Historial</h2>
-      ${historial.length ? `<div class="tabla-historial">${historial.map((i) => `<button class="fila-historial mv-aparece" data-ir="resultado=${escapar(i.id)}">
-        <span>${fechaHora(i.fin)}</span><b>${escapar(i.titulo)}</b><span>${i.aciertos}/${i.total} · ${pct(i.total ? i.aciertos / i.total : 0)}</span><span class="sutil">${duracion(i.segundos)}</span></button>`).join("")}</div>` : `<p class="vacio">Aún no has terminado ningún intento.</p>`}</div>`;
+      ${lista.length ? `<div class="tabla-historial">${lista.map((i) => `<button class="fila-historial mv-aparece" data-ir="resultado=${escapar(i.id)}">
+        <span>${fechaHora(i.fin)}</span><b>${escapar(i.titulo)}</b><span>${i.aciertos}/${i.total} · ${pct(i.total ? i.aciertos / i.total : 0)}${Number.isFinite(i.puntaje) ? ` · ≈ ${i.puntaje}` : ""}</span><span class="sutil">${duracion(i.segundos)}</span></button>`).join("")}</div>` : `<p class="vacio">Aún no has terminado ningún intento${sel ? " de este módulo" : ""}.</p>`}</div>`;
 }
 
 function grafica(sims) {
@@ -762,9 +1045,22 @@ function grafica(sims) {
 }
 
 // ---------- acciones ----------
-function idsDe(b) { return (b.dataset.ids || "").split(",").filter((id) => INDICE.has(id)); }
-function practicar(ids, titulo, modo = "saberpro") {
-  empezar({ tipo: "practica", modo, titulo, ids: barajar(ids), inmediata: true });
+function idsDe(b) { return (b.dataset.ids || "").split(",").filter(conocido); }
+// Práctica con respuesta inmediata. Las preguntas de un mismo texto van juntas; las plantillas, con números nuevos.
+async function practicar(ids, titulo, modo = null) {
+  const mods = modulosDeIds(ids);
+  try { await cargarVarios(mods); } catch { toast("No pude cargar las preguntas. Revisa tu conexión."); return; }
+  const ps = ids.map((id) => catalogo.get(idBase(id))).filter(Boolean);
+  const unico = mods.length === 1 ? mods[0] : null;
+  const m = modo || (unico === "app" ? "saberpro" : unico === "cnsc" ? "cnsc" : unico ? "generico" : "repaso");
+  empezar({ tipo: "practica", modo: m, modulo: m === "generico" || m === "saberpro" ? unico : null, titulo, ids: ordenarParaPracticar(barajar(ps)), inmediata: true });
+}
+
+function practicaDeModulo(m, { titulo, filtro = null, n = 10, inmediata = true }) {
+  const banco = catalogo.banco(m);
+  const pool = filtro ? banco.filter(filtro) : banco;
+  const ids = armarModulo(pool, m, { n, progreso: datos.progreso });
+  empezar({ tipo: "practica", modo: m === "app" ? "saberpro" : "generico", modulo: m, titulo, ids, inmediata });
 }
 
 document.addEventListener("click", (e) => {
@@ -785,6 +1081,10 @@ document.addEventListener("click", (e) => {
   }
   const fctx = e.target.closest("[data-filtro-contexto]");
   if (fctx) { filtroNormas.contexto = fctx.dataset.filtroContexto; pintarNormas(); return; }
+  const frep = e.target.closest("[data-filtro-repaso]");
+  if (frep) { filtroRepaso = frep.dataset.filtroRepaso; guardarPreferencia("filtro-repaso", filtroRepaso); pintarRepaso(); return; }
+  const fpro = e.target.closest("[data-pestana-progreso]");
+  if (fpro) { pestanaProgreso = fpro.dataset.pestanaProgreso; guardarPreferencia("progreso-pestana", pestanaProgreso); pintarProgreso(); scrollTo({ top: 0 }); return; }
   const fav = e.target.closest("[data-favorita]");
   if (fav) {
     const id = fav.dataset.favorita;
@@ -799,58 +1099,80 @@ document.addEventListener("click", (e) => {
 
   const b = e.target.closest("[data-accion]");
   if (!b) return;
-  const min = datos.ajustes.minutos;
+  const m = b.dataset.modulo;
   switch (b.dataset.accion) {
-    case "simulacro-completo":
-      empezar({ tipo: "simulacro", modo: "saberpro", titulo: "Simulacro Saber Pro", ids: armarSaberPro(BANCO, { progreso: datos.progreso }), minutos: min });
-      break;
-    case "simulacro-mini":
-      empezar({ tipo: "simulacro", modo: "saberpro", titulo: "Mini simulacro", ids: armarSaberPro(BANCO, { n: 20, progreso: datos.progreso }), minutos: Math.round((min * 20) / 50) });
-      break;
-    case "practica-libre": {
-      const fp = filtrosPractica;
-      let ids = filtrar(BANCO_SP, fp).filter((p) => !fp.soloNuevas || !datos.progreso[p.id]?.vistos).map((p) => p.id);
-      ids = barajar(ids);
-      if (fp.cuantas !== "todas") ids = ids.slice(0, Number(fp.cuantas));
-      const partes = [fp.afirmacion && SABER_PRO.afirmaciones[fp.afirmacion], fp.evidencia, fp.contexto && CONTEXTOS[fp.contexto], fp.tema].filter(Boolean);
-      empezar({ tipo: "practica", modo: "saberpro", titulo: `Práctica${partes.length ? ` · ${partes.join(" · ")}` : ""}`, ids, inmediata: true });
+    case "simulacro": {
+      if (!cargado(m)) break;
+      const cfg = MODULOS[m];
+      if (m === "app") empezar({ tipo: "simulacro", modo: "saberpro", modulo: "app", titulo: "Simulacro Saber Pro", ids: armarSaberPro(catalogo.banco("app"), { progreso: datos.progreso }), minutos: minutosDe("app") });
+      else empezar({ tipo: "simulacro", modo: "generico", modulo: m, titulo: `Simulacro · ${cfg.nombre}`, ids: armarModulo(catalogo.banco(m), m, { progreso: datos.progreso }), minutos: cfg.minutos });
       break;
     }
-    case "practica-nuevas":
-      practicar(BANCO_SP.filter((p) => !datos.progreso[p.id]?.vistos).map((p) => p.id).slice(0, 10), "10 preguntas nuevas");
+    case "simulacro-mini":
+      if (!cargado("app")) break;
+      empezar({ tipo: "simulacro", modo: "saberpro", modulo: "app", titulo: "Mini simulacro", ids: armarSaberPro(catalogo.banco("app"), { n: 20, progreso: datos.progreso }), minutos: Math.round((minutosDe("app") * 20) / 50) });
       break;
-    case "practica-debil": {
-      const t = estadisticas(datos.progreso, BANCO).temasDebiles[0];
-      if (!t) { toast("Responde algunas preguntas primero."); break; }
-      practicar(BANCO.filter((p) => p.tema === t.nombre).map((p) => p.id), t.nombre, BANCO.find((p) => p.tema === t.nombre)?.modo);
+    case "practica-rapida":
+      if (!cargado(m)) break;
+      practicaDeModulo(m, { titulo: `Práctica rápida · ${MODULOS[m].nombre}` });
+      break;
+    case "practica-libre": {
+      if (!cargado(m)) break;
+      const f = filtrosDe(m);
+      const cfg = MODULOS[m];
+      const pool = poolPractica(m, f);
+      const n = f.cuantas === "todas" ? pool.length : Number(f.cuantas);
+      const partes = [
+        f.afirmacion && cfg.afirmaciones[f.afirmacion]?.nombre, f.evidencia, f.categoria && cfg.categorias?.[f.categoria],
+        f.contexto && CONTEXTOS[f.contexto], f.tema,
+      ].filter(Boolean);
+      const ids = armarModulo(pool, m, { n, progreso: datos.progreso });
+      empezar({ tipo: "practica", modo: m === "app" ? "saberpro" : "generico", modulo: m, titulo: `Práctica · ${cfg.corto}${partes.length ? ` · ${partes.join(" · ")}` : ""}`, ids, inmediata: f.inmediata !== false });
       break;
     }
     case "practicar-tema": {
-      const ids = BANCO.filter((p) => p.tema === b.dataset.tema).map((p) => p.id);
-      practicar(ids, b.dataset.tema, INDICE.get(ids[0])?.modo);
+      const tema = b.dataset.tema;
+      if (m === "cnsc") { practicar(catalogo.banco("cnsc").filter((p) => p.tema === tema).map((p) => p.id), tema, "cnsc"); break; }
+      if (!cargado(m)) break;
+      practicaDeModulo(m, { titulo: tema, filtro: (p) => p.tema === tema, n: 20 });
       break;
     }
     case "practicar-norma": {
       const n = NORMA.get(b.dataset.norma);
-      practicar(BANCO.filter((p) => p.normas?.includes(n.id)).map((p) => p.id).slice(0, 20), `Preguntas · ${n.nombre}`);
+      practicar(preguntasDeNorma(n.id).map((p) => p.id).slice(0, 20), `Preguntas · ${n.nombre}`, "saberpro");
       break;
     }
     case "concurso": {
       const fc = filtrosConcurso;
       const cuantas = fc.cuantas === "todas" ? 999 : Number(fc.cuantas);
-      const ids = armarConcurso(BANCO, { n: cuantas, entidad: fc.entidad || null, componente: fc.componente || null, progreso: datos.progreso });
+      const ids = armarConcurso(catalogo.banco("cnsc"), { n: cuantas, entidad: fc.entidad || null, componente: fc.componente || null, progreso: datos.progreso });
       empezar({ tipo: fc.inmediata ? "practica" : "simulacro", modo: "cnsc", titulo: `Concurso${fc.entidad ? ` · ${fc.entidad}` : ""}${fc.componente ? ` · ${fc.componente}` : ""}`, ids, minutos: fc.tiempo ? ids.length * 2 : null, inmediata: fc.inmediata });
       break;
     }
-    case "repasar": practicar(pendientesDeRepaso(datos.progreso, hoyISO(), INDICE), "Repaso de hoy", "repaso"); break;
-    case "repasar-todo": practicar(enRepaso(datos.progreso, INDICE), "Repaso de todo lo fallado", "repaso"); break;
-    case "repasar-marcadas": practicar(Object.entries(datos.progreso).filter(([id, e]) => e.marcada && INDICE.has(id)).map(([id]) => id), "Marcadas", "repaso"); break;
+    case "repasar": {
+      const ids = pendientes().filter((id) => vistaActual !== "repaso" || !filtroRepaso || moduloDeId(id) === filtroRepaso);
+      practicar(ids, "Repaso de hoy", "repaso");
+      break;
+    }
+    case "repasar-todo": practicar(enRepaso(datos.progreso, INDICE_CONOCIDOS).filter((id) => !filtroRepaso || moduloDeId(id) === filtroRepaso), "Repaso de todo lo fallado", "repaso"); break;
+    case "repasar-marcadas": practicar(Object.entries(datos.progreso).filter(([id, e]) => e.marcada && conocido(id) && (!filtroRepaso || moduloDeId(id) === filtroRepaso)).map(([id]) => id), "Marcadas", "repaso"); break;
     case "practicar-ids": practicar(idsDe(b), b.dataset.titulo || "Práctica", "repaso"); break;
     case "repetir-errores": practicar(idsDe(b), "Errores del intento"); break;
     case "anterior": mover(-1); break;
     case "siguiente": mover(1); break;
     case "marcar": marcar(); break;
     case "terminar": terminar({ preguntar: true }); break;
+    case "plegar-texto": {
+      if (pantallaAncha()) break; // en pantallas anchas el texto siempre se ve
+      textoPlegado = !textoPlegado;
+      guardarPreferencia("texto-plegado", textoPlegado);
+      const c = $("#texto-contenido");
+      c.hidden = textoPlegado;
+      b.setAttribute("aria-expanded", String(!textoPlegado));
+      break;
+    }
+    case "ver-otros": verOtros = !verOtros; pintarInicio(); break;
+    case "recargar-vista": pintar(); break;
     case "salir-examen": pausar(); clearInterval(reloj); ir("inicio"); toast("Quedó en pausa. Puedes seguir desde Inicio."); break;
     case "seguir-examen": ir("examen"); break;
     case "descartar-examen":
@@ -953,6 +1275,7 @@ document.addEventListener("click", (e) => {
         break;
       }
       case "desconectar": if (confirm("¿Desconectar este dispositivo de GitHub? Tu avance sigue aquí y en GitHub; solo deja de sincronizar.")) sync.desconectar(); break;
+      case "abrir-ics": $("#dialogo-ajustes").close(); ir("/modulo/ics"); break;
     }
   }
   if (e.target.matches("[data-cerrar]")) e.target.closest("dialog").close();
@@ -965,11 +1288,24 @@ document.querySelectorAll("dialog").forEach((d) =>
   })
 );
 
+function pintarAjustesCombinacion() {
+  const c = datos.ajustes.combinacion || "";
+  $("#ajuste-combinacion").value = c;
+  const notas = {
+    "": "Sin elegir: Investigación en ciencias sociales aparece en el inicio como módulo opcional.",
+    17: "Practicas Análisis de problemáticas psicológicas e Investigación en ciencias sociales.",
+    18: "Intervención en procesos sociales aún no está en la app. Mientras tanto, practica Análisis de problemáticas psicológicas.",
+    19: "Investigación en ciencias sociales no sale en el inicio, pero puedes practicarlo cuando quieras.",
+  };
+  $("#nota-combinacion").textContent = notas[c] || "";
+}
+
 $("#boton-ajustes").addEventListener("click", () => {
   $("#version").textContent = VERSION;
-  $("#info-banco").textContent = `${BANCO_SP.length} preguntas Saber Pro, ${BANCO_CN.length} de concursos y ${FICHAS.length} fichas de ${NORMAS.length} normas`;
+  $("#info-banco").textContent = `${ACTIVOS.length} módulos del Saber Pro, concursos de la CNSC y ${FICHAS.length} fichas de ${NORMAS.length} normas`;
   $("#ajuste-minutos").value = datos.ajustes.minutos;
   $("#ajuste-meta").value = datos.ajustes.meta;
+  pintarAjustesCombinacion();
   pintarAjustesApariencia();
   pintarAjustesSync();
   $("#dialogo-ajustes").showModal();
@@ -985,6 +1321,14 @@ $("#ajuste-minutos").addEventListener("change", (e) => {
 $("#ajuste-meta").addEventListener("change", (e) => {
   const v = Math.max(30, Math.min(100, Math.round(Number(e.target.value) || 70)));
   datos.ajustes.meta = v; e.target.value = v; guardar(); pintar();
+});
+$("#ajuste-combinacion").addEventListener("change", (e) => {
+  const v = e.target.value;
+  if (v) datos.ajustes.combinacion = v; else delete datos.ajustes.combinacion;
+  verOtros = false;
+  guardar();
+  pintarAjustesCombinacion();
+  pintar();
 });
 
 function pintarAjustesApariencia() {
@@ -1133,4 +1477,6 @@ escalonar();
 pintarAvisoEnCurso();
 pintarEstadoSync(sync.estado, sync.mensaje);
 sync.iniciar();
+// Si hay un intento en pausa, su banco se trae de una vez (para seguir sin esperar).
+if (enCurso) cargarVarios(modulosDeIds(enCurso.preguntas)).catch(() => {});
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

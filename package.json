@@ -1,9 +1,9 @@
 {
   "name": "saber-app",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "Saber: simulacros del Saber Pro de Psicología, práctica para concursos de la CNSC y normograma del psicólogo",
+  "description": "Saber: simulacros de los módulos de opción múltiple del Saber Pro (genéricos y de Psicología), práctica para concursos de la CNSC y normograma del psicólogo",
   "scripts": {
     "probar": "node --test pruebas/*.test.mjs"
   }
