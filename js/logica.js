@@ -4,7 +4,7 @@
 // Inicio usa: hoyISO, pendientesDeRepaso(progreso, hoy), racha y fichasPlanas. No cambies sus firmas.
 import { crearAyudas } from "./datos/rc-ayudas.js";
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.4.0";
 
 // Módulo «Análisis de problemáticas psicológicas» (guía ICFES Saber Pro):
 // 50 preguntas · Afirmación 1 (evaluación) 60 % · Afirmación 2 (intervención) 40 %.
@@ -110,8 +110,8 @@ export const MODULOS = {
     categorias: null,
   },
   ce: {
-    id: "ce", nombre: "Comunicación escrita", corto: "Escritura", tipo: "generico", formato: "ensayo", activo: false, n: 1, minutos: 40,
-    descripcion: "Un texto argumentativo sobre un tema dado. Aún no está en la app.",
+    id: "ce", nombre: "Comunicación escrita", corto: "Escritura", tipo: "generico", formato: "ensayo", n: 1, minutos: 40,
+    descripcion: "Un texto argumentativo de máximo dos páginas en el que tomas y defiendes una posición frente a una pregunta. Se califica el planteamiento, la organización y la forma de expresión.",
     etiquetaAfirmacion: null, afirmaciones: {}, etiquetaCategoria: null, categorias: null,
   },
   app: {
@@ -634,7 +634,8 @@ export function resumenModulo(progreso, modulo) {
 
 // Puntaje aproximado de un módulo: promedio de tus últimos 3 simulacros de ese módulo; si no tienes,
 // se estima con tus respuestas de práctica (al menos 15). Sin datos: null.
-export function estimarModulo(modulo, { intentos = [], progreso = {} } = {}) {
+export function estimarModulo(modulo, { intentos = [], progreso = {}, ensayos = [] } = {}) {
+  if (modulo === "ce") return estimarEscritura(ensayos);
   const sims = intentos
     .filter((i) => moduloDeIntento(i) === modulo && i.tipo === "simulacro" && i.total >= 10)
     .sort((a, b) => (a.fin || 0) - (b.fin || 0))
@@ -646,6 +647,29 @@ export function estimarModulo(modulo, { intentos = [], progreso = {} } = {}) {
   const r = resumenModulo(progreso, modulo);
   if (r.respuestas >= 15) return { valor: puntajeDesdeProporcion(r.pct), fuente: "practica", n: r.respuestas };
   return null;
+}
+
+// ---------- comunicación escrita ----------
+// Un ensayo: { id, consignaId, texto, inicio, fin, estado: "borrador" | "terminado", autoeval: { pertinente, planteamiento, organizacion, expresion } }.
+// La nota la pone uno mismo con la rúbrica (niveles 1 a 4). Se lleva a 0-300 con la misma regla que las preguntas:
+// nivel 1 ≈ 100, nivel 4 ≈ 240. Un texto no pertinente no suma (0), como en el examen.
+export const ASPECTOS_ESCRITURA = ["planteamiento", "organizacion", "expresion"];
+export function puntajeEnsayo(autoeval) {
+  if (!autoeval || autoeval.pertinente === undefined) return null;
+  if (autoeval.pertinente === false) return { valor: 0, media: 0, pertinente: false };
+  const niveles = ASPECTOS_ESCRITURA.map((a) => Number(autoeval[a]));
+  if (!niveles.every((n) => n >= 1 && n <= 4)) return null;
+  const media = niveles.reduce((x, y) => x + y, 0) / niveles.length;
+  return { valor: puntajeDesdeProporcion((media - 1) / 3), media, pertinente: true };
+}
+export const ensayosCalificados = (ensayos = []) => ensayos
+  .filter((e) => e && e.estado === "terminado" && puntajeEnsayo(e.autoeval))
+  .sort((a, b) => (a.fin || 0) - (b.fin || 0));
+export function estimarEscritura(ensayos = []) {
+  const ult = ensayosCalificados(ensayos).slice(-3);
+  if (!ult.length) return null;
+  const valores = ult.map((e) => puntajeEnsayo(e.autoeval).valor);
+  return { valor: Math.round(valores.reduce((s, v) => s + v, 0) / valores.length), fuente: "ensayos", n: ult.length };
 }
 
 // Puntaje global aproximado: promedio de los módulos genéricos con datos. Dice cuáles faltan.

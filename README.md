@@ -2,7 +2,7 @@
 
 Entrenador para **todos los módulos de opción múltiple del Saber Pro** que presenta un estudiante de Psicología, práctica para **concursos de la CNSC** y el **normograma del psicólogo**, en una sola app. Funciona en el PC y en el celular (instalable), sin internet, con los estilos de tus apps (Sereno, Daylight, Panel, Gatitos, Tinta y Sobrio con sus 12 tonos) en claro, oscuro y negro, y el ajuste de Movimiento (Según el sistema, Completo, Suave o Apagado) compartido con tus otras apps.
 
-**Versión 0.3.0**
+**Versión 0.4.0**
 
 ## Módulos
 
@@ -16,7 +16,7 @@ Entrenador para **todos los módulos de opción múltiple del Saber Pro** que pr
 | Investigación en ciencias sociales | Específico (opcional) | 50 preguntas | 90 min | 62 preguntas, 14 textos |
 
 - **Estructura:** las afirmaciones, sus pesos, las partes de Inglés y las evidencias salen de las guías de orientación del ICFES para el Saber Pro 2026-2. El ICFES no publica un tiempo por módulo (la sesión 1 dura 4 h 40 min para los cinco genéricos; la sesión 2, 1 h 30 min para un módulo específico o 4 h 30 min para dos o tres), así que los tiempos de la tabla son **sugeridos**.
-- **Comunicación escrita** (ensayo) todavía no está en la app; la lista de módulos ya la contempla para agregarla después, junto con un plan hasta el examen y un simulacro de jornada completa.
+- **Comunicación escrita** (taller, `#/escritura`): 24 consignas con contexto, reloj de 40 minutos, guardado automático, revisión automática (extensión, párrafos, oraciones largas, tesis, palabras de la pregunta, conectores, frases copiadas del contexto, muletillas, repeticiones y puntuación), autoevaluación con la rúbrica (pertinencia y tres aspectos en 4 niveles), ideas para comparar y tres ensayos de ejemplo comentados. Los ensayos se sincronizan como la colección `ensayos`.
 - **Investigación en ciencias sociales es opcional:** en Ajustes eliges la combinación de módulos de tu programa (17: con Investigación en ciencias sociales; 18: con Intervención en procesos sociales, que aún no está en la app; 19: solo Análisis de problemáticas psicológicas). Revisa cuál te toca en tu citación del ICFES. Con la 19 la tarjeta se oculta, pero puedes practicarlo desde Ajustes o con «Ver otros módulos».
 
 ## Qué tiene
@@ -34,7 +34,7 @@ Entrenador para **todos los módulos de opción múltiple del Saber Pro** que pr
 
 ## Puntaje aproximado
 
-No es el puntaje oficial. Para un módulo es `100 + 140 × proporción de aciertos ponderada por el peso de cada afirmación`, recortado a 0–300 (todo bien da 240). El de cada módulo es el promedio de tus últimos 3 simulacros de ese módulo o, si no tienes, sale de tus respuestas de práctica (desde 15). El **global** es el promedio de los módulos genéricos que tengan datos, y la app dice cuáles faltan (Comunicación escrita aún no cuenta). El ICFES calcula el puntaje oficial con otro modelo (teoría de respuesta al ítem), así que tómalo solo como referencia.
+No es el puntaje oficial. Para un módulo es `100 + 140 × proporción de aciertos ponderada por el peso de cada afirmación`, recortado a 0–300 (todo bien da 240). El de cada módulo es el promedio de tus últimos 3 simulacros de ese módulo o, si no tienes, sale de tus respuestas de práctica (desde 15). El **global** es el promedio de los módulos genéricos que tengan datos, y la app dice cuáles faltan. En Comunicación escrita el puntaje sale de tu autoevaluación con la rúbrica (promedio de los niveles de tus últimos 3 ensayos calificados, llevado a 0–300 con la misma regla: nivel 1 ≈ 100, nivel 4 ≈ 240); un texto no pertinente cuenta 0. El ICFES calcula el puntaje oficial con otro modelo (teoría de respuesta al ítem), así que tómalo solo como referencia.
 
 ## Sobre las preguntas y las normas
 
